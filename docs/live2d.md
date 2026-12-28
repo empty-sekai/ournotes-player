@@ -23,7 +23,7 @@ it. Cubism Core 5.x is needed for the current models (moc3 version 5).
 
 | Import | Contents |
 |---|---|
-| `ournotes-player/live2d` | `ModelPlayer`, `ModelSession`, `AssetStore`, `defineOurnotesLive2D`, `OurnotesLive2DElement`, `MODEL_FRAME_RATE` |
+| `ournotes-player/live2d` | `ModelPlayer`, `ModelSession`, `loadModelStore`, `AssetStore`, `defineOurnotesLive2D`, `OurnotesLive2DElement`, `MODEL_FRAME_RATE` |
 | `ournotes-player/live2d/element` | the same exports; importing it defines `<ournotes-live2d>` |
 
 Browser bundles in `dist/`: `ournotes-player.live2d.js` (ESM, the API), `ournotes-player.live2d.element.js` (ESM,
@@ -63,6 +63,30 @@ Events (they do not bubble): `ready`, `error`, `progress`, `play`, `pause`, `mot
 The element is `display: block`, transparent (the page's background shows around the model) and 2:3 at its width
 unless it is given a height. The model's canvas is fitted into the element and centred.
 
+## Loading a model by site and id
+
+```js
+import { loadModelStore, ModelPlayer } from "ournotes-player/live2d";
+
+const source = { site: "https://example.org/site/", modelId: "adv_live2d_rana_003_casual_spring_01" };
+const player = await ModelPlayer.create(document.querySelector("#model"), source);
+```
+
+To preload without Cubism Core, a canvas or WebGL, use `const assets = await loadModelStore(source, options)` instead,
+then pass `{ assets }` to `ModelPlayer.create` or `{ gl, assets }` to `ModelSession.create`. `source` can also be a
+manifest URL: `loadModelStore(url, options)` works like `AssetStore.fromManifest(url, options)` and never probes for packs.
+
+With `{ site, modelId }`, the loader requests `models/<modelId>.json` directly, without fetching `models.json`.
+Use an HTTP(S) site root without credentials, query or fragment and an id containing only lowercase letters, digits
+and underscores. File references must be content-addressed `assets/<sha256>.<ext>` paths under that root (including
+`.gz` or `.br` when encoded). The site fixes the asset base; `options.base` only applies to manifest URLs.
+
+By default this mode checks the optional `packs.json` (`moenotes.chart-pack-index/1`). Only packs in `modelShared`
+and `models[modelId]` needed by the manifest are requested. Missing or invalid indexes and missing or corrupt packs
+fall back to loose files. Set `packs: false` to skip the index. Both modes accept `fetch`, `signal`, `concurrency`,
+`decode` and `onProgress(loaded, total)` as for `AssetStore.fromManifest`. Progress counts the manifest's assets
+(stored bytes when encoded), not the size of the pack downloads. Aborting cancels the load rather than retrying loose files.
+
 ## `ModelPlayer`
 
 ```js
@@ -81,8 +105,12 @@ its shadow root; the div fills the host, and a host without a height gets a box 
 its width. It resolves once the model is shown, after the `ready` event, and rejects when loading fails (after an
 `error` event).
 
-Options: `src` (a model manifest URL: a product manifest of `live2d.model` or a
-[model manifest of format 2](data-format.md#model-manifests-of-format-2)) or `assets` (an `AssetStore`); `motion`,
+Options: `site` and `modelId` together, `src` (a manifest URL or the same `{ site, modelId }` object), or `assets`
+(a preloaded `AssetStore`). The network options above also apply to `ModelPlayer.create`. Models can be products of
+`live2d.model` or [inline models](data-format.md#model-manifests-of-format-2) (manifest format 2 or 3, `model.json`
+format 1 or 2; format 2 declares `motionSync` as a boolean).
+
+Playback options: `motion`,
 `expression`, `loop`, `physics`, `breath`, `seed` as for `ModelSession`; `paused` (start paused); `pixelRatio` (device
 pixels per CSS pixel, default `devicePixelRatio`); `signal` (an `AbortSignal` that cancels the loading); `on`
 (`{type: listener}` added before loading starts).
@@ -102,7 +130,7 @@ pixels per CSS pixel, default `devicePixelRatio`); `signal` (an `AbortSignal` th
 | `physics`, `breath` | Read / write. |
 | `hasPhysics` | The model has physics (a `CubismPhysicsController`); without it `physics` stays `false`. |
 | `play()`, `pause()`, `paused` | While paused no frame advances; the last frame stays shown. |
-| `info` | The manifest without `files` and `objects`: `{ schema, product, subject }` (for a [model manifest of format 2](data-format.md#model-manifests-of-format-2), that form with its key as `subject`). |
+| `info` | The manifest without `files` and `objects`: `{ schema, product, subject }` (for an inline model of format 2 or 3, that form with its key as `subject`). |
 | `session`, `root`, `canvas` | The `ModelSession`, the appended div and the canvas. |
 | `dispose()` | Stops the player, releases the WebGL context and the model and removes the div. |
 

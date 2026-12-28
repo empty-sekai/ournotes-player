@@ -17,8 +17,8 @@ const edit = (fixture, name, fn) => {
 
 test("public story loader reads product manifests and reuses a fetched index", async () => {
   const f = storyFixture(), progress = [];
-  assert.equal(STORY_MANIFEST_FORMAT, "nnnotes.product/1");
-  assert.deepEqual(STORY_MANIFEST_FORMATS, [STORY_MANIFEST_FORMAT]);
+  assert.equal(STORY_MANIFEST_FORMAT, "moenotes.story-media-map/1");
+  assert.deepEqual(STORY_MANIFEST_FORMATS, [STORY_MANIFEST_FORMAT, "ournotes.story-manifest/2", "nnnotes.product/1"]);
   const manifest = await fetchStoryManifest(`${ROOT}stories/7.json`, { fetch: f.fetch });
   const store = await loadStoryStore(manifest.url, { manifest, lang: "ja", onProgress: (a, b) => progress.push([a, b]) });
   const data = new StoryData(store);

@@ -121,6 +121,7 @@
     "esbuild": "0.25.10",
     "eslint": "10.12.0",
     "globals": "17.13.0",
+    "ournotes-inline": "npm:ournotes-player@0.1.8",
     "typescript": "5.9.3"
   }
 }

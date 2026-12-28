@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>OurNotes · 播放测试</title>
+<style>
+* { box-sizing: border-box } [v-cloak] { display:none }
+body { margin:0; background:#f2f5fa; color:#1c2941; font:15px/1.6 system-ui,sans-serif }
+main { margin:auto; padding:24px 20px 36px; max-width:1120px }
+header, nav, section, footer { display:flex; gap:10px; align-items:center; flex-wrap:wrap }
+header { justify-content:space-between; margin-bottom:18px }
+h1 { font-size:21px; margin:0 } small,footer { color:#526381; font-size:13px }
+button,select { font:inherit; border:1px solid #cbd6e6; color:inherit; border-radius:9px; padding:8px 12px; background:white; min-width:0; max-width:100% }
+button { cursor:pointer } button.active, button.primary { color:white; background:#345ac2; border-color:#345ac2 }
+button:disabled { opacity:.55; cursor:default } button:hover:not(:disabled) { filter:brightness(.94) }
+.wide { flex:1 1 280px } section { margin:12px 0 }
+#stage { position:relative; overflow:hidden; border-radius:14px; background:#17233b; aspect-ratio:13/6; isolation:isolate }
+#stage.model { background:radial-gradient(ellipse,#fff,#dbe9f9 75%); aspect-ratio:16/9 }
+#mount { width:100%; height:100% } #stage.model #mount { position:absolute; inset:0; width:65%; margin:auto }
+.message { position:absolute; inset:0; display:grid; place-content:center; color:white; text-align:center; padding:24px; background:#17233b; overflow-wrap:anywhere }
+.error { color:#ffcfce } footer { justify-content:space-between; margin-top:12px; overflow-wrap:anywhere }
+#caption { margin:12px 0; min-height:1.7em; font-weight:550 } #status { margin-right:auto }
+@media(max-width:630px) { main { padding:14px 10px } #stage { aspect-ratio: 4/3 } #stage.model { aspect-ratio: 4/5 } #stage.model #mount { width:100% } .wide { flex-basis:100% } }
+</style>
+</head>
+<body>
+<main id="app" v-cloak>
+  <header><div><h1>OurNotes · 播放测试</h1><small>Vue 3 / storage-next.bdon.moe</small></div>
+    <nav><button id="story" :class="{active: !model}" @click="switchMode(false)">剧情</button><button id="model" :class="{active:model}" @click="switchMode(true)">Live2D 模型</button></nav>
+  </header>
+  <section v-if="!model">
+    <select id="region" v-model="region" aria-label="区服" @change="list"><option value="tw">台服 TW</option><option value="jp">日服 JP</option></select>
+    <select id="episode" class="wide" v-model="id" aria-label="剧情" @change="choose"><option v-for="s of stories" :key="s.advId" :value="s.advId">#{{s.advId}} · {{Object.values(s.titles)[0] || '未命名'}} {{s.playbackMode ? '（叠加）' : ''}}</option></select>
+    <select id="lang" v-model="lang" aria-label="语言" @change="language" :disabled="busy"><option v-for="l of chosen?.languages" :value="l">{{labels[l]}}</option></select>
+  </section>
+  <section v-else>
+    <select id="modelId" class="wide" v-model="modelId" aria-label="模型" @change="reset"><option v-for="m of models" :key="m.id" :value="m.id">{{m.id}}</option></select>
+    <select id="motion" v-if="motions.length" v-model="motion" aria-label="动作" @change="animate"><option v-for="m of motions" :value="m">{{m}}</option></select>
+  </section>
+  <section>
+    <small id="status" :data-state="state">{{status}}</small>
+    <label v-if="!model"><input id="visualOnly" type="checkbox" v-model="visualOnly" @change="reset"> 仅画面（不下载音频）</label>
+    <button id="load" class="primary" @click="open" :disabled="busy || !(model ? modelId : chosen)">{{busy ? '加载中…' : ready ? '重新加载' : model ? '显示模型' : '加载剧情'}}</button>
+    <template v-if="!model"><button id="play" :disabled="busy || !ready || ended" @click="toggle">{{playing ? '暂停' : '播放'}}</button><button id="next" :disabled="busy || !ready || ended" @click="next">下一句</button></template>
+    <button v-if="busy" @click="reset">取消</button><button v-if="error" @click="list">刷新列表</button>
+  </section>
+  <div id="stage" :class="{model}"><div id="mount" ref="mount"></div>
+    <div v-if="!ready" class="message" :class="{error}">{{error || (busy ? status : model ? '选择模型，点击「显示模型」' : '选择剧情，加载完成后点击「播放」')}}</div>
+  </div>
+  <div id="caption" aria-live="polite">{{caption}}</div>
+  <footer><span>{{model ? `模型 ${models.length} 个` : `剧情 ${stories.length} 集 · ${region.toUpperCase()}`}}</span><span>{{model ? 'current / chart-site' : 'pool / story-pool'}} · {{model ? modelId : `#${id}`}}</span></footer>
+</main>
+<script type="module">
+import { createApp, ref, computed, onBeforeUnmount, onMounted } from 'vue/dist/vue.esm-bundler.js';
+import { StoryPlayer, fetchStoryIndex } from 'ournotes-player/story';
+import { ModelPlayer } from 'ournotes-player/live2d';
+
+const root = 'https://storage-next.bdon.moe/moenotes-assets/';
+const pool = root + 'pool/story-pool/', site = root + 'current/chart-site/';
+const labels = { 'zh-Hans':'简体中文', 'zh-Hant':'繁體中文', ja:'日本語', en:'English', ko:'한국어' };
+let core;
+function cubism() {
+  if (window.Live2DCubismCore) return Promise.resolve();
+  return core ??= new Promise((resolve,reject) => {
+    const script = document.createElement('script');
+    script.src = 'https://cubism.live2d.com/sdk-web/cubismcore/live2dcubismcore.min.js';
+    script.onload = resolve;
+    script.onerror = () => { core = null; script.remove(); reject(Error('无法加载 Live2D Cubism Core，请检查网络')); };
+    document.head.append(script);
+  });
+}
+// For the optional picture-only test, request the same published map but omit its audio group and
+// mixed audio packs before the player starts any downloads. All remaining assets come from Storage.
+async function pictureFetch(url, init) {
+  const response = await fetch(url, init);
+  if (!response.ok || !String(url).startsWith(pool + 'meta/media-maps/')) return response;
+  const map = await response.json();
+  const audio = new Set();
+  for (const table of [map.commonMediaFiles, ...Object.values(map.languageFilesByLang || {})]) {
+    for (const [path, file] of Object.entries(table)) {
+      if (!path.startsWith('audio/') && !/\.(m4a|ogg|mp3|wav|aac)$/i.test(path)) continue;
+      audio.add(file.asset);
+      delete table[path];
+    }
+  }
+  if (map.packs) map.packs.items = map.packs.items.filter(item =>
+    !item.provides?.some(path => audio.has(path) || /\.(m4a|ogg|mp3|wav|aac)$/i.test(path)));
+  map.audio = false;
+  map.audioIndex = {};
+  return Response.json(map);
+}
+createApp({setup() {
+  const mount = ref(null), model = ref(false), region = ref('tw'), lang = ref('zh-Hans');
+  const visualOnly = ref(false);
+  const id = ref(10109), modelId = ref('adv_live2d_tomori_001_live_01');
+  const stories = ref([]), models = ref([]), motions = ref([]), motion = ref('');
+  const chosen = computed(() => stories.value.find(s => s.advId === id.value));
+  const status = ref(''), error = ref(''), caption = ref(''), state = ref('idle');
+  const busy = computed(() => ['listing','loading','switching'].includes(state.value));
+  const ready = computed(() => ['ready','playing','ended','switching'].includes(state.value));
+  const playing = computed(() => state.value === 'playing'), ended = computed(() => state.value === 'ended');
+  let controller, player, epoch = 0, dispose = Promise.resolve();
+  function reset() {
+    epoch++; controller?.abort(); controller = new AbortController();
+    const previous = player; player = null;
+    if (previous) dispose = previous.dispose().catch(console.error);
+    caption.value = error.value = ''; motions.value = []; state.value = 'idle'; status.value = '等待加载';
+  }
+  function fail(e) {
+    console.error(e); error.value = e?.message || String(e); state.value = 'error'; status.value = '加载或播放失败';
+  }
+  function choose() {
+    reset(); const available = chosen.value?.languages ?? [];
+    if (!available.includes(lang.value)) lang.value = available.includes('ja') ? 'ja' : available[0];
+  }
+  function switchMode(on) { if (on !== model.value) { model.value = on; list(); } }
+  async function list() {
+    reset(); const token = epoch, { signal } = controller;
+    state.value = 'listing'; status.value = '读取线上目录…';
+    try {
+      if (model.value) {
+        models.value = []; const r = await fetch(site+'models.json', {signal, credentials:'omit'});
+        if (!r.ok) throw Error(`模型目录 HTTP ${r.status}`);
+        const doc = await r.json(); if (token !== epoch) return;
+        models.value = doc.models.filter(m => /^[a-z0-9_]+$/.test(m.id));
+        if (!models.value.some(m => m.id === modelId.value)) modelId.value = models.value[0]?.id;
+        if (!modelId.value) throw Error('模型列表为空');
+      } else {
+        stories.value = []; const doc = await fetchStoryIndex(pool,{region:region.value,signal}); if (token !== epoch) return;
+        stories.value = doc.stories;
+        if (!chosen.value) id.value = stories.value[0]?.advId;
+        if (!chosen.value) throw Error('剧情列表为空');
+        choose();
+      }
+      state.value = 'idle'; status.value = '目录已就绪';
+    } catch(e) { if (token === epoch) fail(e); }
+  }
+  async function open() {
+    reset(); const token = epoch, { signal } = controller;
+    state.value = 'loading'; status.value = '载入运行时与资源包…';
+    const listen = fn => e => { if (token === epoch) fn(e.detail); };
+    const on = {
+      error:listen(d=>fail(d.error)),
+      progress:listen(({loaded,total})=>{status.value = `资源 ${(loaded/1048576).toFixed(1)} / ${(total/1048576).toFixed(1)} MiB`;}),
+      line:listen(d=>{caption.value = [d.speaker,d.text].filter(Boolean).join('：');status.value = `对白 ${d.index+1} / ${d.lineCount}`;}),
+      ended:listen(()=>{state.value = 'ended';status.value = '播放结束';}),
+    };
+    try {
+      await Promise.all([cubism(),dispose]); if (token !== epoch) return;
+      const instance = model.value ? await ModelPlayer.create(mount.value,{site, modelId:modelId.value, signal,on})
+        : await StoryPlayer.create(mount.value,{pool,region:region.value,advId:id.value,lang:lang.value,signal,controls:false,on, sound:!visualOnly.value, fetch: visualOnly.value ? pictureFetch : fetch});
+      if (token !== epoch) { await instance.dispose(); return; }
+      player = instance; state.value = 'ready'; status.value = '加载完成';
+      if (model.value) { motions.value = instance.motions; motion.value = instance.motion; caption.value = `可用动作 ${instance.motions.length} 个`; }
+    } catch(e) { if (token === epoch) fail(e); }
+  }
+  function toggle() {
+    try { if (playing.value) { player.pause(); state.value = 'ready'; status.value = '已暂停'; }
+      else { player.play(); state.value = 'playing'; status.value = '播放中'; } } catch(e) { fail(e); }
+  }
+  function next() { try { if (!playing.value) toggle(); else player.next(); } catch(e) { fail(e); } }
+  function animate() { try { player.playMotion(motion.value,{loop:true}); caption.value = `动作：${motion.value}`; } catch(e) { fail(e); } }
+  async function language() {
+    if (!player || !ready.value || ended.value) { reset(); return; }
+    const token = epoch, before = state.value; state.value = 'switching'; caption.value = ''; status.value = '切换语言…';
+    try { await player.setLanguage(lang.value); if(token === epoch && state.value === 'switching') { state.value = before; status.value = labels[lang.value]; } }
+    catch(e) { if(token === epoch) fail(e); }
+  }
+  onMounted(list); onBeforeUnmount(reset);
+  return {mount,model,visualOnly,region,id,lang,labels,stories,chosen,modelId,models,motions,motion,ready,playing,ended,busy,state,status,error,caption,
+    list,switchMode,choose,reset,open,toggle,next,animate,language};
+}}).mount('#app');
+</script>
+</body></html>

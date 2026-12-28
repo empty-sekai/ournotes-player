@@ -109,7 +109,9 @@ export class StoryPlayer extends EventTarget {
     await cubismCore();                              // a page without the Core fails before downloading the story
     if (o.assets) this.store = o.assets;
     else {
-      this._manifest = await fetchStoryManifest(o.src, { fetch: o.fetch, signal });
+      if (o.pool != null && o.src != null) throw new Error("StoryPlayer: specify either pool or src");
+      const source = o.pool != null ? { pool: o.pool, region: o.region, advId: o.advId } : o.src;
+      this._manifest = await fetchStoryManifest(source, { fetch: o.fetch, signal });
       this._lang ||= this._manifest.manifest.language || (this.languages.includes("ja") ? "ja" : this.languages[0]);
       this._labels();
       this.store = await this._loadStore(this._lang, signal);
@@ -189,7 +191,10 @@ export class StoryPlayer extends EventTarget {
   get paused() { return this._paused; }
   get ended() { return !!this.session && this.session.ended; }
   get lang() { return this._lang; }
-  get languages() { return this._manifest ? Object.keys(this._manifest.story.parts.ui) : [this._lang].filter(Boolean); }
+  get languages() {
+    if (!this._manifest) return [this._lang].filter(Boolean);
+    return Object.keys(this._manifest.story.parts?.ui ?? this._manifest.manifest.languages);
+  }
   get info() { return this.store ? this.store.info : null; }
   // while a seek within a clip runs, the position it goes to
   get video() {

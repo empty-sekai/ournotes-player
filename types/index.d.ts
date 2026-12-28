@@ -85,6 +85,8 @@ export class AssetStore {
                         objects?: Record<string, ObjectEntry>; info?: ManifestInfo | null });
   static fromManifest(url: string | URL, options?: FromManifestOptions): Promise<AssetStore>;
   info: ManifestInfo | null;
+  /** Story video URLs streamed by the media element rather than preloaded into this store. */
+  externalFiles?: Record<string, string>;
   has(path: string): boolean;
   text(path: string): string;
   json<T = any>(path: string): T;

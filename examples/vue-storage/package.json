@@ -1,0 +1,19 @@
+{
+  "name": "ournotes-vue-storage-check",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build",
+    "smoke": "npm run build && node smoke.mjs"
+  },
+  "dependencies": {
+    "ournotes-player": "file:../..",
+    "vue": "3.5.22"
+  },
+  "devDependencies": {
+    "playwright-core": "1.56.1",
+    "vite": "7.1.12"
+  }
+}

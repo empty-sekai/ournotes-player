@@ -9,7 +9,7 @@ export type { FromManifestOptions, ManifestInfo };
 export const MODEL_FRAME_RATE: 30;
 
 /** A model manifest (a product manifest of live2d.model) without its `files` and `objects`; for a model manifest of
- *  format 2, that form with its key as `subject`. */
+ *  format 2 or 3, that form with its key as `subject`. */
 export interface ModelInfo {
   schema?: "nnnotes.product/1";
   product?: "live2d.model";
@@ -48,7 +48,7 @@ export type ModelMotionCallback = (type: "motionstart" | "motionend", detail: Mo
 export interface ModelSessionOptions {
   /** The context to draw into; used by this session alone while it lives. */
   gl: WebGL2RenderingContext;
-  /** The model's files: model.json and the objects it names, or the files of a model manifest of format 2. */
+  /** The model's files: model.json and the objects it names, or the files of a model manifest of format 2 or 3. */
   assets: AssetStore;
   /** Motion shown first (default: the model's default motion). */
   motion?: string;
@@ -118,10 +118,28 @@ export class ModelSession {
   dispose(): Promise<void>;
 }
 
-export interface ModelPlayerOptions {
-  /** URL of a model manifest (models/<id>.json): a product manifest of live2d.model or a model manifest of format 2. */
-  src?: string | URL;
-  /** A loaded AssetStore instead of `src`. */
+export interface ModelSite {
+  /** HTTP(S) site root containing models/ and assets/. */
+  site: string | URL;
+  /** Model id from models.json (lowercase letters, digits and underscores). */
+  modelId: string;
+}
+
+export interface LoadModelStoreOptions extends FromManifestOptions {
+  /** Try the site's optional model packs (default true). Manifest URLs always load loose files. */
+  packs?: boolean;
+}
+
+/** Load one model without Cubism or WebGL. A site fixes the asset base to its root, ignoring `options.base`. */
+export function loadModelStore(src: string | URL | ModelSite, options?: LoadModelStoreOptions): Promise<AssetStore>;
+
+export interface ModelPlayerOptions extends LoadModelStoreOptions {
+  /** A model manifest URL (a live2d.model product or a model manifest of format 2 or 3) or a site and model id. */
+  src?: string | URL | ModelSite;
+  /** Site root instead of `src`; must be paired with `modelId`. */
+  site?: string | URL;
+  modelId?: string;
+  /** A loaded AssetStore instead of `src` or a site. */
   assets?: AssetStore;
   motion?: string;
   expression?: string;
@@ -133,8 +151,6 @@ export interface ModelPlayerOptions {
   paused?: boolean;
   /** Device pixels per CSS pixel of the drawing buffer (default devicePixelRatio). */
   pixelRatio?: number;
-  /** Cancels the loading. */
-  signal?: AbortSignal;
   /** Listeners added before the loading starts. */
   on?: Partial<{ [K in keyof ModelPlayerEventMap]: (event: ModelPlayerEventMap[K]) => void }>;
 }

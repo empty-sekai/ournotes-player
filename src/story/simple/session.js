@@ -1,4 +1,4 @@
-import { StoryData } from "../data.js";
+import { isInlineStory, storyScript, StoryData } from "../data.js";
 import { bindAssets, unbindAssets } from "../../data/assets.js";
 import { Audio } from "../../engine/audio.js";
 import { ObjectResources } from "../../engine/objects.js";
@@ -76,13 +76,13 @@ export class SimpleStorySession {
 
   // an Overlay episode: the simple player plays it
   static isSimpleStory(store) {
-    const { episode } = new StoryData(store);
+    const { episode } = storyScript(store);
     return (episode.master ? episode.master._playbackMode || 0 : 0) === ADV_PLAYBACK_MODE.Overlay;
   }
 
   // the commands the simple player runs for the episode, and the episode's refusal by the game's validator
   static requirements(store) {
-    const data = new StoryData(store), episode = data.episode;
+    const data = storyScript(store), episode = data.episode;
     const v = validateSimpleEpisode(episode, data.playerSettings, 0);
     const run = new Set([...SIMPLE_SHARED_COMMANDS, ...SIMPLE_OWN_COMMANDS]);
     const commands = [...new Set(episode.commands.filter((c) => !c.IgnoreData).map((c) => c.cmd))];
@@ -94,6 +94,7 @@ export class SimpleStorySession {
   // x1, live result talks advance on their own), plus
   //   spine   the Spine runtime for the home spot's characters (default: the page's global `spine`; null: none)
   static async create(gl, store, opts = {}) {
+    if (isInlineStory(store)) return (await import("../../../dist/story-inline.js")).SimpleStorySession.create(gl, store, opts);
     const s = new SimpleStorySession();
     try { await s._load(gl, store, opts); } catch (e) { await s.dispose().catch(() => {}); throw e; }
     return s;

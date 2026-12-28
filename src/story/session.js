@@ -16,7 +16,7 @@ import { speakerName } from "./commands/talk.js";
 import { StoryRenderer } from "./renderer.js";
 import { SilentAudio } from "./silent-audio.js";
 import { SimpleStorySession } from "./simple/session.js";
-import { StoryData } from "./data.js";
+import { isInlineStory, storyScript, StoryData } from "./data.js";
 import { StoryScene } from "./scene.js";
 import { disposeStoryFeatures, installStoryFeatures, setStoryFeaturesSpeed } from "./features/index.js";
 import { StoryUI } from "./ui.js";
@@ -90,6 +90,7 @@ export class StorySession {
   // An Overlay episode (playbackMode 1) returns a SimpleStorySession (simple/session.js: the game's SimpleAdvPlayer
   // in its host screen), with the same interface.
   static async create(gl, store, opts = {}) {
+    if (isInlineStory(store)) return (await import("../../dist/story-inline.js")).StorySession.create(gl, store, opts);
     if (store && SimpleStorySession.isSimpleStory(store)) return SimpleStorySession.create(gl, store, opts);
     const s = new StorySession();
     try {
@@ -104,7 +105,7 @@ export class StorySession {
   // the facts a page can check before creating a session: the commands the episode executes, and the unsupported ones
   static requirements(store) {
     if (SimpleStorySession.isSimpleStory(store)) return SimpleStorySession.requirements(store);
-    const data = new StoryData(store);
+    const data = storyScript(store);
     const commands = StoryPlayerCore.requiredCommands(data.episode, data.playerSettings);
     return { commands, unsupported: commands.filter((c) => !StoryPlayerCore.supportedCommands().includes(c)) };
   }
