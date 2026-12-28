@@ -2,6 +2,18 @@
 
 All notable changes to this package. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.0](https://github.com/empty-sekai/ournotes-player/compare/v0.2.0..v0.3.0) — 2026-12-28
+
+### Features
+- explain sites it cannot list or build on, and add a skill _(story-author)_
+- **BREAKING** load regional story pools and Live2D models directly from static sites _(storage)_
+
+
+### Documentation
+- describe the story author command line in the READMEs
+- keep the skill in a neutral skills directory _(story-author)_
+
+
 ## [0.2.0](https://github.com/empty-sekai/ournotes-player/compare/v0.1.8...v0.2.0) - 2026-10-19
 
 ### Product loading and compatibility
