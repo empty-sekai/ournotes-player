@@ -5,10 +5,10 @@ HTTP(S). Start with [installation and data setup](getting-started.md).
 
 ## Custom element
 
-With a bundler, install `ournotes-player@0.2.0` and import `ournotes-player/element`. For a plain page:
+With a bundler, install `ournotes-player@0.3.1` and import `ournotes-player/element`. For a plain page:
 
 ```html
-<script type="module" src="https://cdn.jsdelivr.net/npm/ournotes-player@0.2.0/dist/ournotes-player.element.min.js"></script>
+<script type="module" src="https://cdn.jsdelivr.net/npm/ournotes-player@0.3.1/dist/ournotes-player.element.min.js"></script>
 <ournotes-player src="https://example.org/site/charts/100001_expert.json" controls
                  style="max-width: 960px"></ournotes-player>
 ```
@@ -46,6 +46,12 @@ playback without the wrapper's canvas management. Stories and models expose `Sto
 
 Browser autoplay policy still applies. A player page hosted beside its data uses the same origin; an embedding
 page can then place it in an iframe from another origin.
+
+## Hosting moenotes-assets data
+
+`moenotes-assets` static hosting maps `/moenotes-assets/current/` to the active release directory (and immutable
+versions under `versions/<revision>/`), and `/moenotes-assets/pool/story-pool/` to the regional story pool. In that
+layout use `pool = ".../moenotes-assets/pool/story-pool/"` and `site = ".../moenotes-assets/current/chart-site/"`.
 
 ## Hosting the data
 
@@ -86,7 +92,7 @@ for GLSL. An encoded file served without `Content-Encoding` can use `application
 
 ### Compatibility
 
-ournotes-player 0.2.x reads nnnotes 0.3.x story/UI products and format 2 chart/model sites. For a manifest served
+ournotes-player 0.3.x reads moenotes-assets static sites (`chart-site/`, `story-pool/`), nnnotes 0.3.x story/UI products and format 2/3 chart/model sites. Story pools and model sites can be addressed by `{ pool, region, advId }` and `{ site, modelId }` without loading listings first. For a manifest served
 outside its normal root, use the relevant loader's `base` option as described in the API reference.
 Run `node node_modules/ournotes-player/scripts/validate-data.mjs path/to/site` before serving a generated directory.
 

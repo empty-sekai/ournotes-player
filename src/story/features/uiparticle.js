@@ -41,6 +41,17 @@ const AUTO_SCALING_UIPARTICLE = 1, AUTO_SCALING_TRANSFORM = 2;
 const POSITION_ABSOLUTE = 1;
 const MAX_VERTICES = 65534;
 const MAIN_TEX = "_MainTex";
+// The main texture of a material: URP shaders name it _BaseMap (Universal Render Pipeline/Particles/Unlit and the
+// URP Lit / Unlit shaders), the built-in and UI shaders _MainTex. A material with both keeps _MainTex.
+const MAIN_TEX_KEYS = [MAIN_TEX, "_BaseMap"];
+const mainTexture = (m) => {
+  const textures = (m && m.textures) || {};
+  for (const key of MAIN_TEX_KEYS) {
+    const t = textures[key];
+    if (t && t.texture) return { key, texture: t.texture.id };
+  }
+  return { key: MAIN_TEX, texture: null };
+};
 const BAKED_STREAMS = ["in_POSITION0", "in_NORMAL0", "in_COLOR0", "in_TEXCOORD0"];
 
 const v3 = (o) => [F(o.x), F(o.y), F(o.z)];
@@ -150,13 +161,13 @@ class UIParticleRenderer {
   reset(index = -1) {
     this.entry = null; this.ps = null; this.mainEmitter = null; this.isTrail = false;
     if (index >= 0) this.index = index;
-    this.material = null; this.texture = null; this.geometry = null;
+    this.material = null; this.texture = null; this.textureKey = MAIN_TEX; this.geometry = null;
     this.enabled = false;
   }
 
   // Set(parent, ps, isTrail, mainEmitter): a playing (or prewarming) system is cleared and paused with its children;
   // the material is sharedMaterials[0] (null: the default UI material). CanvasRenderer.SetTexture(null): the material's
-  // own _MainTex is sampled.
+  // own main texture (_MainTex, or _BaseMap on URP shaders) is sampled.
   set(parent, entry, isTrail, mainEmitter) {
     const ps = entry.system;
     this.parent = parent; this.entry = entry; this.ps = ps;
@@ -164,8 +175,8 @@ class UIParticleRenderer {
     if (ps.isPlaying || this.prewarm) { ps.clear(true); ps.pause(true); }
     this.isTrail = isTrail;
     this.material = entry.material;
-    const t = this.material && (this.material.textures || {})[MAIN_TEX];
-    this.texture = t && t.texture ? t.texture.id : null;
+    const t = mainTexture(this.material);
+    this.texture = t.texture; this.textureKey = t.key;
     this.delay = true;
     this.mainEmitter = mainEmitter;
     this.enabled = true;
@@ -276,7 +287,7 @@ class UIParticleRenderer {
     const idx = new Uint32Array(baked.submeshes.reduce((k, s) => k + s.length, 0));
     let k = 0;
     for (const s of baked.submeshes) { idx.set(s, k); k += s.length; }
-    return [{ node: this.node, material: this.material, texture: this.texture, verts: out, idx, canvasSpace: true }];
+    return [{ node: this.node, material: this.material, texture: this.texture, textureKey: this.textureKey, verts: out, idx, canvasSpace: true }];
   }
 }
 
@@ -412,7 +423,7 @@ export class PrefabParticles {
   constructor(host, prefab, nodes, name) {
     this.host = host; this.prefab = prefab; this.name = name;
     const rng = particleRandom(host.ctx), materials = FxMaterials.fromObjects(null, host.ctx.objects);
-    this.entries = []; this.byPath = new Map(); this.uiParticles = []; this.activity = [];
+    this.entries = []; this.byPath = new Map(); this.uiParticles = []; this.activity = []; this.warned = new Set();
     for (const rec of nodes) {
       const node = prefab.node(rec.path);
       for (const c of rec.components || []) {
@@ -446,8 +457,16 @@ export class PrefabParticles {
         const bad = [...e.system.unsupported, ...(cfg ? FxParticleSystem._geometryUnsupported(cfg) : [])];
         if (bad.length) throw new StoryCommandError(`${e.system.name}: not implemented: ${bad.join(", ")}`);
         if (e.material) {
-          for (const [k, t] of Object.entries(e.material.textures || {}))
-            if (k !== MAIN_TEX && t && t.texture) throw new StoryCommandError(`${e.node.path}: particle material texture ${k} not implemented`);
+          const main = mainTexture(e.material).key;
+          // The canvas samples only the main texture: a secondary map (bump, emission) has no effect on the drawing.
+          // Skip it with a warning instead of refusing the whole story, as a URP particle material may carry one.
+          for (const [k, t] of Object.entries(e.material.textures || {})) {
+            if (k === main || !t || !t.texture) continue;
+            const key = `${e.material.material}:${k}`;
+            if (this.warned.has(key)) continue;
+            this.warned.add(key);
+            console.warn(`[particles] ${e.node.path}: particle material texture ${k} is not drawn`);
+          }
         }
       } else if (e.renderer && e.renderer.m_Enabled && e.system.emission.enabled) {
         throw new StoryCommandError(`${e.node.path}: a drawing particle system outside a UIParticle not implemented`);

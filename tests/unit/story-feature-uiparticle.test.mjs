@@ -200,7 +200,9 @@ test("UIParticle: checks at load and at the first draw", async () => {
   await assert.rejects(setup(frame([uip({ m_Particles: [{ component: "ParticleSystem", gameObject: "f/Nope" }] }), ps(), psr()])),
                        /f\/Nope is not in the prefab/);
   const mat = { ...MAT, textures: { ...MAT.textures, _MaskTex: { texture: { texture: "textures/mask.png" } } } };
-  await assert.rejects(setup(frame([uip(), ps(), psr(0, mat)])), /texture _MaskTex/);
+  // Secondary maps (e.g. _MaskTex) are skipped with a warning rather than refusing the story.
+  const withSecondary = await setup(frame([uip(), ps(), psr(0, mat)]));
+  disposeStoryFeatures(withSecondary.ctx);
   // no UI camera in the story UI data: the first draw raises, the headless path does not
   const t = await setup(frame([uip(), ps(), psr()]), { uiCamera: null });
   await t.show();

@@ -677,6 +677,8 @@ export class FxParticleSystem {
   accessor(attr) {
     if (attr === "simulationSpeed")
       return { get: () => this.main.simulationSpeed, set: (v) => { this.main.simulationSpeed = F(v); } };
+    if (attr === "looping")
+      return { get: () => (this.main.looping ? 1 : 0), set: (v) => { this.main.looping = v > 0.5; } };
     const parts = attr.split(".");
     if (parts[0] === "ShapeModule" && parts.length === 3) {
       const key = { m_Scale: "scale", m_Position: "position", m_Rotation: "rotation" }[parts[1]];

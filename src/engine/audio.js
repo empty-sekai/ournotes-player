@@ -87,6 +87,7 @@ export class Audio {
     this.resolve = resolve;
     this.loop = loop;
     this.buffers = new Map();
+    this._preloadInFlight = new Map();     // cue key -> in-flight preload promise (shared across concurrent preload calls)
     this.master = this.ctx.createGain();     // every bus; muted during a fast-forward
     this.master.connect(this.ctx.destination);
     this.buses = {};
@@ -229,21 +230,53 @@ export class Audio {
   }
 
   async preload(soundIds) {
+    const seen = new Set(), items = [];
     for (const id of soundIds) {
       const c = this.cueOf(id), key = `${c.sheet}/${c.cue}`;
+      if (!seen.has(key)) { seen.add(key); items.push({ key, c }); }
+    }
+    const jobs = [], waits = [];
+    for (const { key, c } of items) {
+      const existing = this._preloadInFlight.get(key);
+      if (existing) { waits.push(existing); continue; }
       if (this.buffers.has(key)) continue;
-      const meta = c.meta;
-      if (!meta) {
-        // a sound row whose cue the sheet does not hold (a line listed with a voice that was never shipped): it
-        // plays as an empty sound, so the line runs on and the rest of the episode is not held back
-        console.warn(`cue ${c.cue} is not in cue sheet ${c.sheet}; it plays as silence`);
-        const rate = this.ctx.sampleRate;
-        this.buffers.set(key, { buf: this.ctx.createBuffer(1, 1, rate), meta: { ...MISSING_CUE, sampleRate: rate } });
-        continue;
+      let start;
+      const gate = new Promise((resolve) => { start = resolve; });
+      const promise = gate.then(async () => {
+        const meta = c.meta;
+        if (!meta) {
+          // a sound row whose cue the sheet does not hold (a line listed with a voice that was never shipped): it
+          // plays as an empty sound, so the line runs on and the rest of the episode is not held back
+          console.warn(`cue ${c.cue} is not in cue sheet ${c.sheet}; it plays as silence`);
+          const rate = this.ctx.sampleRate;
+          return { buf: this.ctx.createBuffer(1, 1, rate), meta: { ...MISSING_CUE, sampleRate: rate } };
+        }
+        // decoded at the context's rate; the loop points below are converted to seconds with the cue's own rate
+        const buf = await this.ctx.decodeAudioData(this.assets.arrayBuffer(meta.file));
+        return { buf, meta };
+      }).then((entry) => { this.buffers.set(key, entry); });
+      this._preloadInFlight.set(key, promise);
+      jobs.push({ key, promise, start });
+    }
+    let next = 0;
+    const worker = async () => {
+      while (next < jobs.length) {
+        const job = jobs[next++];
+        job.start();
+        await job.promise;
       }
-      // decoded at the context's rate; the loop points below are converted to seconds with the cue's own rate
-      const buf = await this.ctx.decodeAudioData(this.assets.arrayBuffer(meta.file));
-      this.buffers.set(key, { buf, meta });
+    };
+    try {
+      const results = await Promise.allSettled([
+        ...Array.from({ length: Math.min(4, jobs.length) }, worker),
+        ...waits,
+      ]);
+      const failed = results.find((r) => r.status === "rejected");
+      if (failed) throw failed.reason;
+    } finally {
+      for (const { key, promise } of jobs) {
+        if (this._preloadInFlight.get(key) === promise) this._preloadInFlight.delete(key);
+      }
     }
   }
 

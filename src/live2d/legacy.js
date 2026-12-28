@@ -116,7 +116,8 @@ export const legacyModel = (store) => {
       default: return f;
     }
   };
-  const { nodes } = store.json(m.prefab);
+  const sourcePrefab = store.json(m.prefab);
+  const { nodes } = sourcePrefab;
   const converted = nodes.map((n) => ({ ...n, components: n.components.map(({ type, class: cls, ...f }) =>
     (cls === undefined ? { type, fields: fields(type, f) } : { type, class: cls, fields: fields(cls, f) })) }));
   const prefab = add("GameObject", m.name, { json: json({ name: m.name, nodes: converted }) });
@@ -126,6 +127,8 @@ export const legacyModel = (store) => {
     format: MODEL_JSON_FORMAT, name: m.name, key: m.key, prefab, moc, canvas: m.canvas, textures: [...textures.values()],
     shaders, resources: { cubismMask: material(m.resources.cubismMask), cubismMaskCulling: material(m.resources.cubismMaskCulling) },
     motionSync: m.format === 2 ? m.motionSync : root.has("CubismMotionSyncController") && root.has("Live2DMotionSyncCriAudioInput"),
+    ...(m.motionIndex || sourcePrefab.motionIndex ? { motionIndex: m.motionIndex ?? sourcePrefab.motionIndex } : {}),
+    ...(m.motionNames || sourcePrefab.motionNames ? { motionNames: m.motionNames ?? sourcePrefab.motionNames } : {}),
     bindings,
   };
   return new AssetStore({ text: { "model.json": json(model) }, objects,

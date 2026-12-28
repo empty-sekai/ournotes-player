@@ -73,8 +73,10 @@ export class StoryLetterBox {
     this.ui = ui;
     const doc = ui.doc, p = ui.part;
     // UIAdvWidget.SetLetterBoxSprite (AdvPlayer.Init): Textures/letterbox-image on both band Images
-    const lb = ui.sprite(doc.letterbox);
-    if (!lb) throw new UIError(`letterbox sprite ${doc.letterbox} not in the data`);
+    // Pool uiBase can export letterBoxSprite as null when TopBand/BottomBand serialize m_Sprite: null; the game assigns
+    // a plain black bar image at runtime, which drawing with spriteObj = null reproduces as a solid colour rect.
+    const lb = doc.letterbox ? ui.sprite(doc.letterbox) : null;
+    if (doc.letterbox && !lb) throw new UIError(`letterbox sprite ${doc.letterbox} not in the data`);
     p.topBand.image.spriteObj = lb; p.bottomBand.image.spriteObj = lb;
     this.root = ui.letterBox;
     this._key = null;

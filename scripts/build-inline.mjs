@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as esbuild from "esbuild";
+import { applyInlineRendererFixes } from "./inline-renderer-fixes.mjs";
 
 export async function buildInline(root, outdir, banner) {
   const story = path.dirname(fileURLToPath(import.meta.resolve("ournotes-inline/story")));
@@ -14,6 +15,13 @@ export async function buildInline(root, outdir, banner) {
       // Share the page's Core initialization and the same GL -> AssetStore binding as the product sessions.
       build.onResolve({ filter: /\/(?:data\/assets|live2d\/(?:cubism|motionsync))\.js$/ }, ({ path: p }) =>
         ({ path: `../src/${p.split("/").slice(-2).join("/")}`, external: true }));
+      // Shared story-canvas / UI / particle / audio modules of the pinned inline sessions also receive moenotes'
+      // fixes (Filled images, URP _BaseMap particles, bounded audio preloading); product sessions read the same
+      // fixes from this package's own src/. Fail closed on source drift.
+      build.onLoad({ filter: /[\\/](?:engine[\\/](?:ugui|audio|particles)|story[\\/](?:ui-chat|ui-transition|features[\\/](?:canvas|uiparticle)))\.js$/ }, ({ path: file }) => ({
+        contents: applyInlineRendererFixes(file, fs.readFileSync(file, "utf8")).replace(/\r\n/g, "\n"),
+        loader: "js",
+      }));
       // Small deltas to the pinned renderer only. Fail the build on source drift, never edit node_modules.
       build.onLoad({ filter: /[\\/]story[\\/](?:stage|features[\\/]video)\.js$/ }, ({ path: file }) => {
         let contents = fs.readFileSync(file, "utf8");

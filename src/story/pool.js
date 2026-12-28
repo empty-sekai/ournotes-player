@@ -4,6 +4,7 @@ import { checkStoryCommands } from "./store.js";
 import { blobs, logical, poolReader, record, validateFiles } from "./pool-files.js";
 import { storyPackFetch } from "./pool-packs.js";
 import { completeMotions } from "./pool-motions.js";
+import { normalizePoolUiText } from "./pool-ui.js";
 
 export const MEDIA_MAP = "moenotes.story-media-map/1";
 export const INLINE_MANIFEST = "ournotes.story-manifest/2";
@@ -143,6 +144,11 @@ export async function loadPoolStore(head, options) {
   }
   await modelFiles(head, files, options.signal);
   const { text, bytes } = await load(files, options);
+  if (map) {
+    for (const key of [...Object.values(story).filter((v) => typeof v === "string" && v.endsWith(".json")), "ui/ui.json", "ui/fonts.json"]) {
+      if (text.has(key)) text.set(key, normalizePoolUiText(key, text.get(key)));
+    }
+  }
   if (map) {
     const scene = JSON.parse(text.get("scene.json"));
     const stages = Object.keys(map.stages).map((key, i) => {
