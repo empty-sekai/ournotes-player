@@ -6,7 +6,7 @@ import js from "@eslint/js";
 import globals from "globals";
 
 export default [
-  { ignores: ["dist/"] },
+  { ignores: ["dist/", "examples/vue-storage/dist/"] },
   js.configs.recommended,
   {
     languageOptions: {

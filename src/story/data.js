@@ -4,6 +4,14 @@ import { STORY_PRODUCT } from "./store.js";
 const FORMATS = { scene: 1, ui: 1, fonts: "nnnotes.story-fonts/1", simpleui: "nnnotes.story-simple-ui/1",
   host: "nnnotes.story-host/1" };
 
+// Pool exports contain flat scene settings rather than a reference to a MonoBehaviour object.
+export const isInlineStory = (store) => store?.info?.format === "ournotes.story-manifest/2";
+export const storyScript = (store) => {
+  if (!isInlineStory(store)) return new StoryData(store);
+  const story = store.json("story.json");
+  return { episode: store.json(story.episode), get playerSettings() { return store.json(story.scene).settings.playerSettings; } };
+};
+
 export class StoryData {
   constructor(assets) {
     if (assets?.info?.product !== STORY_PRODUCT || !assets.info.dir || !assets.info.products)

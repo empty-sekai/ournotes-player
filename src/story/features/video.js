@@ -1,3 +1,4 @@
+import { setVideoSource } from "../video-source.js";
 import { F } from "../../engine/core.js";
 import { UIError } from "../../engine/ugui.js";
 import { StoryCommandError } from "../interfaces.js";
@@ -149,7 +150,7 @@ const headlessSource = () => ({ clock: (t, d) => t + d, setSpeed() {}, sync() {}
 export const browserSource = (ctx, file, held = () => false) => {
   const gl = ctx.gl, el = document.createElement("video");
   el.playsInline = true; el.preload = "auto";
-  el.src = URL.createObjectURL(new Blob([ctx.assets.bytes(file)], { type: "video/webm" }));
+  const releaseUrl = setVideoSource(el, ctx.assets, file);
   const media = ctx.audio && typeof ctx.audio.connectMedia === "function" ? ctx.audio.connectMedia(el) : null;
   el.muted = !media;
   const play = () => el.play().catch((e) => {
@@ -194,7 +195,7 @@ export const browserSource = (ctx, file, held = () => false) => {
     },
     release() {
       el.pause(); if (media) media.disconnect();
-      URL.revokeObjectURL(el.src); el.removeAttribute("src"); el.load(); gl.deleteTexture(tex);
+      releaseUrl(); el.removeAttribute("src"); el.load(); gl.deleteTexture(tex);
     },
   };
 };

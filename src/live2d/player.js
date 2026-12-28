@@ -1,6 +1,6 @@
-import { AssetStore } from "../data/assets.js";
 import { cubismCore } from "./cubism.js";
 import { MODEL_FRAME_RATE, ModelSession } from "./session.js";
+import { loadModelStore } from "./storage.js";
 
 // ModelPlayer: a ModelSession on a canvas inside a host element. It creates the canvas and its WebGL2 context (with a
 // transparent, premultiplied-alpha drawing buffer: the page's background shows around the model), keeps the drawing
@@ -28,8 +28,9 @@ const PLAYER_CSS = `
 
 export class ModelPlayer extends EventTarget {
   // host: an Element or a ShadowRoot. opts:
-  //   src          URL of a model manifest (models/<id>.json), or
-  //   assets       an AssetStore
+  //   src          URL of a model manifest (models/<id>.json), or { site, modelId }
+  //   site, modelId   site root and model id instead of src; packs, fetch etc. as for loadModelStore
+  //   assets       an AssetStore instead of a network source
   //   motion, expression, loop, physics, breath, seed   passed to ModelSession
   //   paused       start paused (default false)
   //   pixelRatio   device pixels per CSS pixel of the drawing buffer (default window.devicePixelRatio)
@@ -79,9 +80,10 @@ export class ModelPlayer extends EventTarget {
     this._status("loading…");
     await cubismCore();                              // a page without the Core fails before downloading the model
     const mb = (n) => (n / 1048576).toFixed(1);
-    const assets = o.assets || await AssetStore.fromManifest(o.src, {
-      signal,
+    const assets = o.assets || await loadModelStore(o.src ?? { site: o.site, modelId: o.modelId }, {
+      ...o, signal,
       onProgress: (loaded, total) => {
+        o.onProgress?.(loaded, total);
         this._status(`loading ${mb(loaded)} / ${mb(total)} MB`);
         this._emit("progress", { loaded, total });
       },

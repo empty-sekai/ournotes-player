@@ -3,21 +3,22 @@ import { join } from "../engine/core.js";
 import { componentClass } from "../engine/prefab.js";
 import { MODEL_JSON_FORMAT, MODEL_PRODUCT } from "./model.js";
 
-// Live2D models of the site layout with inline objects (docs/data-format.md "Model manifests of format 2"): a model
-// manifest of format 2 (no `schema`) whose files are the moc3, the prefab with the clips, the fade motions, the
-// expressions and the materials inline, the atlas pages and a shader directory, indexed by a model.json of format 1.
+// Live2D models with inline objects: site manifests of format 2 or 3 (no `schema`) whose files are the moc3,
+// the prefab with clips, fade motions, expressions and materials inline, the atlas pages and a shader directory,
+// indexed by a model.json of format 1 or 2.
 // legacyModel() reads such a store as a product of live2d.model: the same data as an object table and a model.json of
 // format 3, so the viewer reads both through one path.
 
 export const LEGACY_MODEL_MANIFEST_FORMAT = 2, LEGACY_MODEL_JSON_FORMAT = 1;
 
-// whether `info` (a store's manifest without its files) is a model manifest of format 2
-export const isLegacyModel = (info) => !!info && info.schema === undefined && info.format === LEGACY_MODEL_MANIFEST_FORMAT;
+// Format 3 site manifests identify the model by id and key. Product manifests are never inline.
+export const isLegacyModel = (info) => !!info && info.schema === undefined && (info.format === LEGACY_MODEL_MANIFEST_FORMAT
+  || (info.format === 3 && typeof info.id === "string" && typeof info.key === "string"));
 
 const dirOf = (p) => p.slice(0, p.lastIndexOf("/") + 1);
 
-// The store of a model manifest of format 2 read as a product of live2d.model (a new AssetStore):
-//   model.json   format 3 of the objects below; `motionSync` from the root's components
+// The store of an inline model read as a product of live2d.model (a new AssetStore):
+//   model.json   format 3 of the objects below; `motionSync` declared by format 2 or inferred from the root's components
 //   objects      "<model name>:<n>": the prefab's GameObject, the CubismMoc (its moc3 as blob:_bytes), a Texture2D per
 //                atlas page the drawables use (the descriptor's fields as its typetree, the PNG as its image), a
 //                Material per distinct inline material (its shader a reference), the Shaders of the shader directory
@@ -27,8 +28,9 @@ const dirOf = (p) => p.slice(0, p.lastIndexOf("/") + 1);
 //   info         {schema: nnnotes.product/1, product: live2d.model, subject: the model's key}
 export const legacyModel = (store) => {
   const m = store.json("model.json");
-  if (!m || m.format !== LEGACY_MODEL_JSON_FORMAT)
-    throw new Error(`model.json: format ${m && m.format} is not supported (${LEGACY_MODEL_JSON_FORMAT} expected)`);
+  if (!m || (m.format !== LEGACY_MODEL_JSON_FORMAT && !(m.format === 2 && typeof m.motionSync === "boolean")))
+    throw new Error(`model.json: format ${m && m.format} is not supported (${LEGACY_MODEL_JSON_FORMAT} expected); ` +
+                    "format 2 requires a boolean motionSync");
   const objects = {};
   let next = 1;
   const add = (cls, name, files) => {
@@ -123,7 +125,8 @@ export const legacyModel = (store) => {
   const model = {
     format: MODEL_JSON_FORMAT, name: m.name, key: m.key, prefab, moc, canvas: m.canvas, textures: [...textures.values()],
     shaders, resources: { cubismMask: material(m.resources.cubismMask), cubismMaskCulling: material(m.resources.cubismMaskCulling) },
-    motionSync: root.has("CubismMotionSyncController") && root.has("Live2DMotionSyncCriAudioInput"), bindings,
+    motionSync: m.format === 2 ? m.motionSync : root.has("CubismMotionSyncController") && root.has("Live2DMotionSyncCriAudioInput"),
+    bindings,
   };
   return new AssetStore({ text: { "model.json": json(model) }, objects,
                           info: { schema: PRODUCT_MANIFEST, product: MODEL_PRODUCT, subject: m.key } });

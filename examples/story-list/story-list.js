@@ -3,19 +3,21 @@
 // site of several regions or languages (stories.json `regions`, `languages`) gets a region and a language switch:
 // ?region=<id>&lang=<language> (default: the index's first region and its `language`); the language is also the
 // story's. ?kind=<kind> lists the stories of one group kind.
-// Served from the repository. On a site, import dist/ournotes-player.story.element.min.js instead.
+// ?pool=<absolute story-pool URL>&region=tw|jp (default tw) lists one ready index instead. Only listed IDs play.
+// Served from the repository; listing.js imports the pool reader from the story sources.
 import "../../src/story/define.js";
-import { firstLoad, groupLabel, languagesFor, manifestFor, pickLanguage, pickRegion, playbackLanguage, queryString, storiesFor, storyKind,
-  storyTitle } from "./listing.js";
+import { firstLoad, groupLabel, languagesFor, loadStoryList, nameIn, pickLanguage, pickRegion, playbackLanguage, queryString,
+  storiesFor, storyKind, storyTitle } from "./listing.js";
 
 const CORE = "https://cubism.live2d.com/sdk-web/cubismcore/live2dcubismcore.min.js";
 const KINDS = { chapter: "Main and event stories", friendship: "Friendship stories", spotTalk: "Spot talks",
   liveResult: "Live results", spot: "Spots", other: "Other" };
 const LANGUAGE_NAMES = { ja: "日本語", en: "English", "zh-Hant": "繁體中文", "zh-Hans": "简体中文", ko: "한국어" };
 const q = new URLSearchParams(location.search);
-const site = new URL(q.get("site") || "../", location.href);
-// the query entries every page of the site keeps: the site root and the Live2D and Spine script URLs
-const kept = () => ({ site: q.get("site"), core: q.get("core"), motionsync: q.get("motionsync"), spine: q.get("spine") });
+const pool = q.has("pool");
+// Keep the selected source across filters, story links and the link back to the list.
+const kept = () => ({ pool: q.get("pool"), site: pool ? null : q.get("site"), core: q.get("core"),
+  motionsync: q.get("motionsync"), spine: q.get("spine") });
 const mb = (n) => `${(n / 1048576).toFixed(1)} MB`;
 
 const el = (tag, props = {}, ...children) => {
@@ -24,12 +26,6 @@ const el = (tag, props = {}, ...children) => {
   return e;
 };
 const message = (text) => document.body.append(el("div", { className: "msg", textContent: text }));
-
-const loadIndex = async () => {
-  const r = await fetch(new URL("stories.json", site));
-  if (!r.ok) throw new Error(`stories.json: HTTP ${r.status}`);
-  return r.json();
-};
 
 // Live2D's files and the Spine runtime are loaded by the page (classic scripts defining Live2DCubismCore,
 // Live2DCubismMotionSyncCore and spine)
@@ -49,11 +45,7 @@ const select = (label, options, value, onChange) => {
   return el("label", {}, `${label} `, s);
 };
 
-const play = async (advId) => {
-  if (!/^\d+$/.test(advId)) throw new Error("unknown story");
-  const index = await loadIndex().catch(() => null);
-  const region = index ? pickRegion(index, q.get("region")) : null;
-  const manifest = index ? manifestFor(index, advId, region) : `stories/${advId}.json`;
+const play = async (advId, { entry, src }) => {
   document.body.className = "play";
   const msg = el("span", { className: "msg" }), title = el("h1", { textContent: `#${advId}` }), pick = el("select");
   const back = el("a", { href: queryString({ ...kept(), region: q.get("region"), lang: q.get("lang"), kind: q.get("kind") }) || location.pathname,
@@ -64,7 +56,8 @@ const play = async (advId) => {
   story.addEventListener("ready", () => {
     msg.textContent = "";
     const info = story.info || {};
-    const t = info.story ? storyTitle(info.story, story.lang) : "";
+    const t = pool ? nameIn(info.story?.titles, story.lang, entry.language) || storyTitle(entry, story.lang)
+      : info.story ? storyTitle(info.story, story.lang) : "";
     if (t) { title.textContent = t; document.title = t; }
     pick.replaceChildren(...story.languages.map((l) => new Option(LANGUAGE_NAMES[l] || l, l, false, l === story.lang)));
     pick.disabled = story.languages.length < 2;
@@ -84,17 +77,15 @@ const play = async (advId) => {
   await loadScript(q.get("core") || CORE, "Live2DCubismCore");
   if (q.get("motionsync")) await loadScript(q.get("motionsync"), "Live2DCubismMotionSyncCore");
   if (q.get("spine")) await loadScript(q.get("spine"), "spine");
-  const entry = index?.stories.find(s => s.manifest === manifest);
   const language = playbackLanguage(entry, q.get("lang"));
   if (language) story.lang = language;
   for (const a of ["ui-lang", "line", "speed", "quality", "film-grain"]) if (q.get(a)) story.setAttribute(a, q.get(a));
   if (q.get("auto")) story.setAttribute("auto", q.get("auto"));
-  story.src = new URL(manifest, site).href;
+  story.src = src;
 };
 
-const list = async () => {
+const list = (index) => {
   document.body.className = "list";
-  const index = await loadIndex();
   const view = el("div");
   document.body.append(view);
   const render = (wantRegion, wantLang, wantKind) => {
@@ -109,7 +100,10 @@ const list = async () => {
     const regions = Array.isArray(index.regions) ? index.regions : [];
     const langs = languagesFor(index, region);
     const bar = el("div", { className: "switch" });
-    if (regions.length > 1) bar.append(select("Region", regions.map((r) => [r.id, r.name || r.id]), region, (v) => render(v, lang, kind)));
+    if (pool) bar.append(select("Region", [["tw", "TW"], ["jp", "JP"]], region, (v) => {
+      location.search = queryString({ ...keep, region: v });
+    }));
+    else if (regions.length > 1) bar.append(select("Region", regions.map((r) => [r.id, r.name || r.id]), region, (v) => render(v, lang, kind)));
     if (langs.length > 1) bar.append(select("Language", langs.map((l) => [l, LANGUAGE_NAMES[l] || l]), lang, (v) => render(region, v, kind)));
     if (kinds.length > 1) bar.append(select("Kind", [["", "All"], ...kinds.map((k) => [k, KINDS[k]])], kind || "", (v) => render(region, lang, v || null)));
     view.append(bar);
@@ -121,11 +115,13 @@ const list = async () => {
       td.append(c);
       return td;
     }));
-    t.append(row([["Title"], ["Where", "where"], ["Kind"], ["Rows"], ["First load"]], true));
+    t.append(row(pool ? [["Title"], ["Subtitle"], ["Listed size"]]
+      : [["Title"], ["Where", "where"], ["Kind"], ["Rows"], ["First load"]], true));
     for (const s of all) {
       if (kind && storyKind(s) !== kind) continue;
       const a = el("a", { href: queryString({ ...keep, story: s.advId, region: region, lang }), textContent: storyTitle(s, lang) });
-      t.append(row([[a], [groupLabel(s, lang), "where"], [KINDS[storyKind(s)]], [String(s.commandCount), "num"], [mb(firstLoad(s, lang)), "num"]]));
+      if (pool) t.append(row([[a], [s.subtitle], [s.size ? mb(firstLoad(s, lang)) : "—", "num"]]));
+      else t.append(row([[a], [groupLabel(s, lang), "where"], [KINDS[storyKind(s)]], [String(s.commandCount), "num"], [mb(firstLoad(s, lang)), "num"]]));
     }
     view.append(t);
   };
@@ -134,8 +130,9 @@ const list = async () => {
 
 (async () => {
   try {
-    if (q.has("story")) await play(String(q.get("story")));
-    else await list();
+    const result = await loadStoryList(q, location.href);
+    if (q.has("story")) await play(q.get("story"), result);
+    else list(result.index);
   } catch (e) {
     console.error(e);
     message(`error: ${e && e.message ? e.message : e}`);

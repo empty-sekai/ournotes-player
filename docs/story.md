@@ -33,7 +33,7 @@ mouth from the CRI Lips analysis in the story's own data ([crilips.md](crilips.m
 
 | Import | Contents |
 |---|---|
-| `ournotes-player/story` | `StoryPlayer`, `StorySession`, `SimpleStorySession` (the session of an Overlay episode), `AssetStore`, `loadStoryStore`, `fetchStoryManifest`, `defineOurnotesStory`, `OurnotesStoryElement`, `parseStorySpeed`; the command registry (`registerCommand`, `registeredCommands`, `unregisteredCommands`, `StoryPlayerCore`, `StoryCommandError`) and the story UI interface (`checkStoryUI`, `StoryUILayer`, `createStoryUILayers`); `STORY_FRAME_RATE` (30), `STORY_MANIFEST_FORMAT` / `STORY_MANIFEST_FORMATS` (the current story manifest format and the ones the player reads), `STORY_LANGUAGES` (language code → text field), `storyLines` (the rows that show a line), `advViewport` (the 13:6 ADV viewport in a screen), the control labels (`STORY_STRINGS`, `storyStrings`), the game's enums (`ADV_COMMAND`, `ADV_PLAYBACK_SPEED`, `ADV_PLAYBACK_SPEEDS`, `ADV_PLAYBACK_MODE`, `ADV_CANVAS_LAYER`) |
+| `ournotes-player/story` | `StoryPlayer`, `StorySession`, `SimpleStorySession` (the session of an Overlay episode), `AssetStore`, `loadStoryStore`, `fetchStoryManifest`, `fetchStoryIndex`, `defineOurnotesStory`, `OurnotesStoryElement`, `parseStorySpeed`; the command registry (`registerCommand`, `registeredCommands`, `unregisteredCommands`, `StoryPlayerCore`, `StoryCommandError`) and the story UI interface (`checkStoryUI`, `StoryUILayer`, `createStoryUILayers`); `STORY_FRAME_RATE` (30), `STORY_MANIFEST_FORMAT` / `STORY_MANIFEST_FORMATS` (the current story manifest format and the ones the player reads), `STORY_LANGUAGES` (language code → text field), `storyLines` (the rows that show a line), `advViewport` (the 13:6 ADV viewport in a screen), the control labels (`STORY_STRINGS`, `storyStrings`), the game's enums (`ADV_COMMAND`, `ADV_PLAYBACK_SPEED`, `ADV_PLAYBACK_SPEEDS`, `ADV_PLAYBACK_MODE`, `ADV_CANVAS_LAYER`) |
 | `ournotes-player/story/element` | the same exports; importing it defines `<ournotes-story>` |
 
 Browser bundles in `dist/`: `ournotes-player.story.js` (ESM, the API), `ournotes-player.story.element.js` (ESM, defines
@@ -127,6 +127,34 @@ target and the line bar rests. The bars are range inputs (arrow keys, Home / End
 confirmation is open. Keyboard, while the player has the focus: Space or Enter next, A auto, F fast-forward, K play /
 pause. An Overlay episode (the simple story player has no auto button and no fast-forward) shows neither Auto nor
 Fast-forward.
+
+## Load a story from Storage
+
+```js
+import { fetchStoryIndex, StoryPlayer } from "ournotes-player/story";
+const pool = "https://cdn.example.org/story-pool/"; // the directory containing meta/, packs/, models/ and assets/
+const { stories } = await fetchStoryIndex(pool, { region: "tw" });
+if (stories.length) {
+  const player = await StoryPlayer.create(host, { pool, region: "tw", advId: stories[0].advId, lang: "zh-Hans" });
+  // Wire player.play() to a user gesture; await player.dispose() when leaving the page.
+}
+```
+
+The default story format (`STORY_MANIFEST_FORMAT`) is now `moenotes.story-media-map/1`, not `nnnotes.product/1`.
+`fetchStoryIndex` reads `meta/pool-ready-<region>.json` (`moenotes.story-index-lite/1`, `tw` by default, or `jp`).
+The pool lists availability, not your application's release policy. Apply that policy before choosing an ID.
+`{ pool, region, advId }` also works as the first argument to `fetchStoryManifest` and `loadStoryStore`. This loads
+`meta/media-maps/<region>/<advId>.json` directly, without a second index request. The URL itself works as `src`,
+including on the custom element. Try the story list with `?pool=https://cdn.example.org/story-pool/&region=tw`.
+
+Publish maps with `episodeFile` (run the exporter's `backfill-episode-files` for older maps). The frozen script matches
+the subset fonts. The loader uses the scene, stage, UI and `ournotes.story-language/1` data for the selected language,
+including Overlay hosts and simple UI, and loads the referenced model manifests and motions. MNPK/1 packs are read
+before loose files. Served files must allow CORS; use HTTPS or localhost for Web Crypto. WebM/MP4 URLs stream via the
+media element, not the custom fetch; allow Range requests. No proxy, release tables or host-side manifest builder is
+needed. `src` plus a custom `fetch` serving `ournotes.story-manifest/2` also works, as do existing product URLs.
+The inline scene renderer is built from this project's pinned 0.1.8 sessions during `npm ci` / `npm run build`;
+there is no runtime npm dependency. In the source distribution it is loaded only for inline scenes.
 
 ## `StorySession`
 

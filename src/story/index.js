@@ -11,6 +11,7 @@
 // The page must load Live2D Cubism Core (Live2D's live2dcubismcore.min.js) itself, and for the voices' lip sync
 // Live2D's MotionSync Core; neither is part of this package.
 export { AssetStore } from "../data/assets.js";
+export { fetchStoryIndex } from "./pool-index.js";
 export { STORY_MANIFEST_FORMAT, STORY_MANIFEST_FORMATS, fetchStoryManifest, loadStoryStore } from "./assets.js";
 export { ADV_CANVAS_LAYER, ADV_COMMAND, ADV_PLAYBACK_MODE, ADV_PLAYBACK_SPEED, ADV_PLAYBACK_SPEEDS, STORY_FRAME_RATE,
          StoryCommandError, StoryUILayer, checkStoryUI, createStoryUILayers, registerCommand, registeredCommands,

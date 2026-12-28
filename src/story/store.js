@@ -26,15 +26,24 @@ const cachedFetch = (fetch) => {
   };
 };
 
-// Read the index and episode before fetching dependent products, so unsupported commands fail early.
-export const fetchStoryProduct = async (url, { fetch = globalThis.fetch, signal = null, base = null,
-                                              decode = decodeAsset } = {}) => {
+// Read once; dispatch by the declared format, never by probing another URL on failure.
+export const readStorySource = async (url, { fetch = globalThis.fetch, signal = null } = {}) => {
   if (!url) throw new Error("no story manifest URL");
   if (typeof fetch !== "function") throw new Error("no fetch function");
   const href = new URL(String(url), here()).href;
-  const get = cachedFetch(fetch);
   signal?.throwIfAborted();
-  const manifest = await (await get(href, signal ? { signal } : undefined)).json();
+  const response = await fetch(href, { signal, credentials: "omit", redirect: "error" });
+  if (!response.ok) throw new Error(`${href}: HTTP ${response.status}`);
+  const manifest = await response.json();
+  signal?.throwIfAborted();
+  return { url: href, manifest, fetch };
+};
+
+export const fetchStoryProduct = async (url, options) => readStoryProduct(await readStorySource(url, options), options);
+
+// Read the index and episode before fetching dependent products, so unsupported commands fail early.
+export const readStoryProduct = async ({ url: href, manifest, fetch }, { signal, base, decode = decodeAsset } = {}) => {
+  const get = cachedFetch(fetch);
   if (!isProduct(manifest, STORY_PRODUCT)) throw new Error(`${href}: not a story product (${PRODUCT_MANIFEST})`);
   const root = base ? new URL(String(base), here()).href : new URL(manifest.root || "../", href).href;
   const files = Object.fromEntries(["story.json", "episode.json"].map((name) => {
@@ -47,12 +56,17 @@ export const fetchStoryProduct = async (url, { fetch = globalThis.fetch, signal 
   const story = head.json("story.json"), episode = head.json("episode.json");
   if (story?.format !== 1 || !story.parts || String(story.advId) !== manifest.subject || episode.advId !== story.advId)
     throw new Error(`${href}: story index and episode do not match the product subject`);
-  const commands = StoryPlayerCore.requiredCommands(episode, { _initializeEpisodes: [], _finalizeEpisodes: [] });
+  checkStoryCommands(episode, story.advId);
+  return { url: href, manifest, root, story, episode, fetch: get };
+};
+
+export const checkStoryCommands = (episode, advId, extra = []) => {
+  const commands = [...new Set([...extra, ...StoryPlayerCore.requiredCommands(episode,
+    { _initializeEpisodes: [], _finalizeEpisodes: [] })])];
   const overlay = episode.master?._playbackMode === ADV_PLAYBACK_MODE.Overlay;
   const unsupported = overlay ? simpleUnsupportedCommands(commands)
     : commands.filter((name) => !StoryPlayerCore.supportedCommands().includes(name));
-  if (unsupported.length) throw new StoryCommandError(`story ${story.advId}: commands not supported by this player: ${unsupported.join(", ")}`);
-  return { url: href, manifest, root, story, episode, fetch: get };
+  if (unsupported.length) throw new StoryCommandError(`story ${advId}: commands not supported by this player: ${unsupported.join(", ")}`);
 };
 
 // The product identities required for one language of a story index.

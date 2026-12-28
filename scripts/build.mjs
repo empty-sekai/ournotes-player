@@ -21,6 +21,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as esbuild from "esbuild";
+import { buildInline } from "./build-inline.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
@@ -46,10 +47,18 @@ const BUNDLES = [
 async function build(outdir) {
   fs.rmSync(outdir, { recursive: true, force: true });
   fs.mkdirSync(outdir, { recursive: true });
+  await buildInline(root, outdir, banner);
   const warnings = [];
   for (const b of BUNDLES) {
     for (const minify of [false, true]) {
       const r = await esbuild.build({
+      // Give the generated input a stable module id in comments and source maps, even in dist-check/.
+      plugins: [{ name: "story-inline", setup(build) {
+        build.onResolve({ filter: /\/dist\/story-inline\.js$/ }, () => ({ namespace: "inline", path: "story-inline.js" }));
+        build.onLoad({ filter: /.*/, namespace: "inline" }, ({ path: name }) => ({
+          contents: fs.readFileSync(path.join(outdir, name), "utf8"), resolveDir: outdir,
+        }));
+      } }],
         absWorkingDir: root,
         entryPoints: [b.entry],
         outfile: path.join(outdir, `${b.out}${minify ? ".min" : ""}.js`),

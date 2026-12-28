@@ -170,11 +170,36 @@ export function advViewport(screenWidth: number, screenHeight: number): { x: num
 /** The Talk rows that show a line, in order. */
 export function storyLines(episode: any): StoryCommand[];
 
-/** The identity, language and product directories of a loaded story store. */
+export interface StoryPoolSource {
+  /** Absolute HTTP(S) URL of the story-pool directory. */
+  pool: string | URL;
+  region?: "tw" | "jp";
+  advId: number;
+}
+export type StorySource = string | URL | StoryPoolSource;
+export interface StoryPoolIndex {
+  format: "moenotes.story-index-lite/1";
+  root: string;
+  region: "tw" | "jp";
+  regions: { id: "tw" | "jp" }[];
+  language: StoryLanguage | null;
+  languages: StoryLanguage[];
+  stories: Array<{
+    advId: number; regions: ("tw" | "jp")[]; manifest: string;
+    language: StoryLanguage; languages: StoryLanguage[]; titles: Partial<Record<StoryLanguage, string>>;
+    subtitle: string; playbackMode: 0 | 1; audio: boolean;
+    size: { common: number; languages: Partial<Record<StoryLanguage, number>> } | null;
+  }>;
+}
+export function fetchStoryIndex(pool: string | URL, options?: Pick<FromManifestOptions, "fetch" | "signal"> &
+  { region?: "tw" | "jp" }): Promise<StoryPoolIndex>;
+
+/** Identity, language and source-specific details of a loaded story store. */
 export interface StoryManifestInfo {
-  schema: "nnnotes.product/1";
-  product: "story";
-  subject: string;
+  schema?: "nnnotes.product/1";
+  format?: "ournotes.story-manifest/2";
+  product?: "story";
+  subject?: string;
   advId: number;
   story: { advId: number; playbackMode: 0 | 1; titles: Partial<Record<StoryLanguage, string>> };
   language: StoryLanguage;
@@ -182,21 +207,21 @@ export interface StoryManifestInfo {
   loadedLanguage: StoryLanguage;
   languages: Partial<Record<StoryLanguage, Record<string, never>>>;
   /** The story's own file directory within the store. */
-  dir: string;
+  dir?: string;
   /** Product kind -> subject -> file directory within the store. */
-  products: Record<string, Record<string, string>>;
+  products?: Record<string, Record<string, string>>;
   /** The site root, relative to the manifest. */
   root?: string;
   [key: string]: unknown;
 }
 
 /** The story manifest format. */
-export const STORY_MANIFEST_FORMAT: "nnnotes.product/1";
-/** The story manifest formats the player reads. */
-export const STORY_MANIFEST_FORMATS: readonly ["nnnotes.product/1"];
+export const STORY_MANIFEST_FORMAT: "moenotes.story-media-map/1";
+/** The story manifest formats the player reads, preferred source first. */
+export const STORY_MANIFEST_FORMATS: readonly ["moenotes.story-media-map/1", "ournotes.story-manifest/2", "nnnotes.product/1"];
 
 /** Fetches a story manifest; refuses a story whose commands this player lacks. */
-export function fetchStoryManifest(url: string | URL, options?: Pick<FromManifestOptions, "fetch" | "signal" | "base" | "decode">):
+export function fetchStoryManifest(src: StorySource, options?: Pick<FromManifestOptions, "fetch" | "signal" | "base" | "decode">):
   Promise<{ url: string; manifest: any; story: any; episode: any; root: string; fetch: typeof globalThis.fetch }>;
 
 export interface LoadStoryOptions extends FromManifestOptions {
@@ -206,8 +231,8 @@ export interface LoadStoryOptions extends FromManifestOptions {
   manifest?: Awaited<ReturnType<typeof fetchStoryManifest>> | null;
 }
 
-/** Load the story product and its scene, media, models, UI and fonts for one language into one object store. */
-export function loadStoryStore(url: string | URL, options?: LoadStoryOptions): Promise<AssetStore>;
+/** Load a story and its scene, media, models, UI and fonts for one language. */
+export function loadStoryStore(src: StorySource, options?: LoadStoryOptions): Promise<AssetStore>;
 
 /** A talk log entry (AdvTalkHelper.AddLogEntry): Talk, Location, subtitles and chat rows, also those the shortcut
  *  passes. */
@@ -394,11 +419,12 @@ export class SimpleStorySession {
   dispose(): Promise<void>;
 }
 
-export interface StoryPlayerOptions {
-  /** URL of a story manifest (stories/<advId>.json). */
-  src?: string | URL;
-  /** An AssetStore of the story instead of `src`. */
-  assets?: AssetStore;
+export type StoryPlayerOptions = StoryPlaybackOptions & (
+  | (StoryPoolSource & { src?: never; assets?: never })
+  | { src: string | URL; pool?: never; assets?: never }
+  | { assets: AssetStore; pool?: never; src?: never }
+);
+export interface StoryPlaybackOptions {
   lang?: StoryLanguage;
   auto?: boolean;
   speed?: AdvPlaybackSpeed;

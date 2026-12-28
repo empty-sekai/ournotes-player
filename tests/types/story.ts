@@ -2,13 +2,19 @@
 // "ournotes-player/story/element" resolve through package.json "exports", and typical uses type-check. Nothing here runs.
 import {
   ADV_CANVAS_LAYER, ADV_PLAYBACK_SPEEDS, AssetStore, STORY_FRAME_RATE, SimpleStorySession, StoryCommandError, StoryPlayer, StorySession,
-  OurnotesStoryElement, advViewport, defineOurnotesStory, loadStoryStore, parseStorySpeed, registerCommand,
+  OurnotesStoryElement, advViewport, defineOurnotesStory, fetchStoryIndex, loadStoryStore, parseStorySpeed, registerCommand,
   registeredCommands, storyStrings,
   type AdvPlaybackSpeed, type StoryCommand, type StoryLogEntry, type StoryManifestInfo, type StoryPlayerCore,
   type StoryPlayerEventMap, type StorySessionOptions, type StoryUIView, type StoryVideoPosition,
 } from "ournotes-player/story";
 import * as element from "ournotes-player/story/element";
 
+export async function usePool(host: HTMLElement, pool: URL, signal: AbortSignal) {
+  const index = await fetchStoryIndex(pool, { region: "jp", signal });
+  const source = { pool, region: index.region, advId: index.stories[0]!.advId };
+  await loadStoryStore(source, { lang: "zh-Hans", signal });
+  return StoryPlayer.create(host, { ...source, lang: "ja", signal });
+}
 export async function useStoryPlayer(host: HTMLElement): Promise<string[]> {
   const player = await StoryPlayer.create(host, {
     src: "https://example.org/site/stories/10462.json", lang: "en", auto: true, speed: 15, quality: 4, line: 0,

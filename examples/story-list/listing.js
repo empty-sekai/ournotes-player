@@ -1,5 +1,5 @@
-// Region, language and label choice of the story list page: pure functions over stories.json (its `regions`,
-// `language`, `languages`, and the entries' `regions`, `titles`, `groups`, `languages`, `size`, `manifest`).
+// The story list page reads either stories.json or one region's pool-ready index, then uses the same listing helpers.
+import { fetchStoryIndex, STORY_POOL_INDEX_FORMAT } from "../../src/story/pool-index.js";
 
 const regionList = (index) => (Array.isArray(index && index.regions) ? index.regions : [])
   .filter((r) => r && typeof r.id === "string");
@@ -78,10 +78,35 @@ export const firstLoad = (s, lang) => {
   return (size.common || 0) + (groups[l] || 0) + (size.models || 0);
 };
 
-// The manifest path of a story in a region: the manifest of the region's entry, else stories/<advId>.json.
+// Only a normal site may play a story not listed in the index.
 export const manifestFor = (index, advId, region) => {
   const e = storiesFor(index, region === undefined ? null : region).find((s) => String(s.advId) === String(advId));
-  return e && typeof e.manifest === "string" ? e.manifest : `stories/${advId}.json`;
+  if (typeof e?.manifest === "string") return e.manifest;
+  if (index?.format === STORY_POOL_INDEX_FORMAT) throw new Error(`story ${advId} not in pool-ready index`);
+  return `stories/${advId}.json`;
+};
+
+// Resolve playback before the page loads runtimes or assigns the player's src. Only ?pool opts into the pool.
+export const loadStoryList = async (q, page, fetcher = fetch) => {
+  const advId = q.get("story"), region = q.get("region");
+  if (advId !== null && !/^\d+$/.test(advId)) throw new Error("unknown story");
+  let index, root;
+  if (q.has("pool")) {
+    index = await fetchStoryIndex(q.get("pool"), { region: region ?? undefined, fetch: fetcher });
+    root = index.root;
+  } else {
+    root = new URL(q.get("site") || "../", page);
+    const loadIndex = async () => {
+      const r = await fetcher(new URL("stories.json", root));
+      if (!r.ok) throw new Error(`stories.json: HTTP ${r.status}`);
+      return r.json();
+    };
+    index = advId === null ? await loadIndex() : await loadIndex().catch(() => null);
+  }
+  if (advId === null) return { index };
+  const manifest = manifestFor(index, advId, pickRegion(index, region));
+  const entry = index?.stories.find((s) => s.manifest === manifest);
+  return { index, entry, src: new URL(manifest, root).href };
 };
 
 // "?k=v&..." of the parameters that have a value (null, undefined and "" are left out); "" when none has.
