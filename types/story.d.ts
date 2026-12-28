@@ -191,6 +191,8 @@ export interface StoryPoolIndex {
     size: { common: number; languages: Partial<Record<StoryLanguage, number>> } | null;
   }>;
 }
+export const STORY_POOL_INDEX_FORMAT: "moenotes.story-index-lite/1";
+export function storyPoolUrl(source: { pool: string | URL; region?: "tw" | "jp"; advId: number }): string;
 export function fetchStoryIndex(pool: string | URL, options?: Pick<FromManifestOptions, "fetch" | "signal"> &
   { region?: "tw" | "jp" }): Promise<StoryPoolIndex>;
 

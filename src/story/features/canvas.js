@@ -338,6 +338,8 @@ export class CanvasPrefab {
     if (im) n.image = { m_Enabled: !!im.m_Enabled, m_Color: { ...im.m_Color }, m_Type: im.m_Type,
                         m_PreserveAspect: im.m_PreserveAspect, m_FillCenter: im.m_FillCenter,
                         m_PixelsPerUnitMultiplier: im.m_PixelsPerUnitMultiplier, m_UseSpriteMesh: im.m_UseSpriteMesh,
+                        m_FillAmount: im.m_FillAmount, m_FillMethod: im.m_FillMethod, m_FillOrigin: im.m_FillOrigin,
+                        m_FillClockwise: im.m_FillClockwise,
                         spriteObj: this.canvas.sprite(im.m_Sprite), material: im.m_Material ? this.canvas.material(im.m_Material) : null };
     if (compOf(rec, "RawImage")) throw new UIError(`${rec.path}: RawImage not implemented`);
     for (const cls of ["Mask", "RectMask2D", "Canvas", "AdvFrameScreenPadding"])
@@ -541,8 +543,10 @@ export class CanvasGL {
       const mat = it.material ? this.mats.get(it.material.id) : this.defaultMaterial;
       const tex = it.glTex ? it.glTex() : it.texture ? this.tex.get(it.texture) : this.solid.white;
       if (!tex) continue;                   // a graphic whose texture is not there yet (a video before its first frame)
-      const st = mat.textures._MainTex;
-      const sheet = { _MainTex: tex, _MainTex_ST: st ? [st.scale.x, st.scale.y, st.offset.x, st.offset.y] : [1, 1, 0, 0],
+      // the graphic's texture property: _MainTex, or _BaseMap for a URP material (a frame's URP particles)
+      const key = it.textureKey || "_MainTex";
+      const st = mat.textures[key];
+      const sheet = { [key]: tex, [`${key}_ST`]: st ? [st.scale.x, st.scale.y, st.offset.x, st.offset.y] : [1, 1, 0, 0],
                       _TextureSampleAdd: [0, 0, 0, 0], _ClipRect: [-32767, -32767, 32767, 32767] };
       UIDraw.draw(gl, this.lib, this.buf, mat, sheet, globals, it.verts, it.idx);
     }

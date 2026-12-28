@@ -96,9 +96,18 @@ export class ModelPlayer extends EventTarget {
     this._onLost = (e) => { e.preventDefault(); this._fail(new Error("the WebGL context was lost")); };
     this.canvas.addEventListener("webglcontextlost", this._onLost);
     const [w, h] = this._pixelSize();
+    const source = o.src && typeof o.src === "object" ? o.src : o;
+    const site = source.site;
+    const manifest = o.src instanceof URL || typeof o.src === "string" ? o.src : null;
+    const motionBase = o.motionBase ?? o.assetBase ?? (site
+      ? `${String(site).replace(/\/+$/, "")}/`
+      : manifest ? new URL("../", new URL(String(manifest), this.root.ownerDocument.baseURI)).href : null);
     const session = await ModelSession.create({ gl, assets, motion: o.motion, expression: o.expression, loop: o.loop,
                                                 physics: o.physics !== false, breath: o.breath !== false, seed: o.seed,
-                                                width: w, height: h, onMotion: (type, detail) => this._emit(type, detail) });
+                                                width: w, height: h, signal,
+                                                motionBase, assetBase: o.assetBase,
+                                                motionFetch: o.motionFetch ?? o.fetch,
+                                                onMotion: (type, detail) => this._emit(type, detail) });
     if (this.disposed) { await session.dispose(); throw abortError(); }
     this.session = session;
     if (this._autoHeight) {                                        // the box takes the model canvas' proportions
@@ -132,6 +141,12 @@ export class ModelPlayer extends EventTarget {
   get breath() { return !!this.session && this.session.breath; }
   set breath(on) { this._need().setBreath(!!on); }
   get paused() { return this._paused; }
+
+  /** Downloads and registers a lazy motion pack so `playMotion` remains synchronous. */
+  async ensureMotion(name) {
+    if (this.disposed || !this.session) return;
+    return this.session.ensureMotion(name);
+  }
 
   // plays a motion (fade: fade-in seconds, -1 = the motion's own; loop: replay it); takes effect at the next frame
   playMotion(name, opts) { this._need().playMotion(name, opts); }

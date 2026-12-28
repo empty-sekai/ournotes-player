@@ -7,6 +7,7 @@ import { UnityRandom } from "../engine/random.js";
 import { GLTex } from "../engine/texture.js";
 import { Live2DCharacter } from "./character.js";
 import { cubismCore } from "./cubism.js";
+import { Live2DClip, Live2DFadeMotion } from "./motion.js";
 import { Live2DDrawing } from "./drawing.js";
 import { isLegacyModel, legacyModel } from "./legacy.js";
 import { modelIndex } from "./model.js";
@@ -49,12 +50,31 @@ export const NEUTRAL_AMBIENT = {
   unity_LightData: [0, 0, 0, 0],
 };
 export const CAMERA_NEAR = 0.3, CAMERA_FAR = 1000, CAMERA_DISTANCE = 10;   // Unity's camera defaults; camera at z = -10
+const MOTION_PACK_FORMAT = "moenotes.live2d-motion-pack/1";
+
+function motionIndexEntry(index, name) {
+  if (!index) return null;
+  if (index instanceof Map) return index.get(name) ?? null;
+  if (Array.isArray(index)) return index.find((entry) => entry && (entry.name === name || entry.motionName === name)) ?? null;
+  return typeof index === "object" && Object.hasOwn(index, name) ? index[name] : null;
+}
+
+async function gunzipMotionPack(bytes) {
+  if (typeof DecompressionStream === "undefined") throw new Error("DecompressionStream(gzip) is unavailable");
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  const stream = new Blob([copy]).stream().pipeThrough(new DecompressionStream("gzip"));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
 
 export class ModelSession {
   constructor() {
     this.disposed = false;
     this.character = null; this.drawing = null; this.loop = null; this.gl = null; this.assets = null;
     this._gl = null; this._stepping = null; this._pending = []; this._noDraw = false;
+    this._motions = null; this._motionNames = null; this._motionIndex = null; this._motionBase = null;
+    this._motionFetch = null; this._prefab = null; this._modelIndexDoc = null; this._motionInFlight = new Map();
+    this._motionAbort = new AbortController();
     // onmotion(type, detail): "motionstart" {name, loop} when a motion starts, "motionend" {name} when one ends
     this.onmotion = null;
   }
@@ -81,7 +101,8 @@ export class ModelSession {
   }
 
   async _load({ gl, assets, motion = "", expression = "", loop: loopMotion = false, physics = true, breath = true, seed,
-                width, height, onMotion = null } = {}) {
+                width, height, onMotion = null, motionFetch = null, motionBase = null, assetBase = null,
+                fetch: fetchOption = null, signal = null } = {}) {
     if (!gl) throw new Error("ModelSession: a WebGL2 context is required");
     if (!assets) throw new Error("ModelSession: an AssetStore is required");
     if (isLegacyModel(assets.info)) assets = legacyModel(assets);
@@ -91,13 +112,27 @@ export class ModelSession {
     this._gl = trackGL(gl);
     const model = modelIndex(assets);
     this.info = assets.info;
+    this._modelIndexDoc = model;
+    this._prefab = assets.hasObject(model.prefab) ? assets.objectJson(model.prefab) : assets.json(model.prefab);
+    this._motionIndex = model.motionIndex ?? this._prefab.motionIndex ?? assets.info?.motionIndex ?? null;
+    this._motionNames = model.motionNames ?? this._prefab.motionNames ?? null;
+    this._motionFetch = motionFetch ?? fetchOption ?? globalThis.fetch.bind(globalThis);
+    this._motionBase = motionBase ?? assetBase ?? model.motionBase ?? this._prefab.motionBase
+      ?? assets.info?.assetBase ?? assets.info?.manifestUrl ?? null;
+    if (signal?.aborted) this._motionAbort.abort(signal.reason);
+    else if (signal) {
+      const abort = () => this._motionAbort.abort(signal.reason);
+      signal.addEventListener("abort", abort, { once: true });
+      this._removeMotionAbort = () => signal.removeEventListener("abort", abort);
+    }
     this.seed = seed ?? (Date.now() >>> 0);
     const loop = this.loop = new PlayerLoop(MODEL_FRAME_RATE);
     const ch = this.character = new Live2DCharacter(assets, model, loop, { random: new UnityRandom(this.seed) });
-    this.motions = [...ch.clips.keys()];
+    this._motions = [...ch.clips.keys()];
+    if (motion && !ch.clips.has(motion)) await this.ensureMotion(motion);
     this.expressions = ch.expressions.map((e) => e.name);
-    for (const [name, list] of [[motion, this.motions], [expression, this.expressions]])
-      if (name && !list.includes(name)) throw new Error(`${ch.name}: no ${list === this.motions ? "motion" : "expression"} "${name}"`);
+    if (motion && !this.motions.includes(motion)) throw new Error(`${ch.name}: no motion "${motion}"`);
+    if (expression && !this.expressions.includes(expression)) throw new Error(`${ch.name}: no expression "${expression}"`);
     const lib = ShaderLib.fromObjects(gl, model.shaders, assets);
     gl.frontFace(gl.CW);                          // Unity's front-face convention with its world-to-camera matrix
     this.white = GLTex.solid(gl, [255, 255, 255, 255], "white");
@@ -148,6 +183,86 @@ export class ModelSession {
     this._noDraw = false;
   }
 
+  get motions() {
+    const loaded = this._motions ?? (this.character?.clips ? [...this.character.clips.keys()] : []);
+    const names = this._motionNames ?? this._prefab?.motionNames ?? (this._motionIndex && typeof this._motionIndex === "object" && !(this._motionIndex instanceof Map)
+      ? Object.keys(this._motionIndex) : []);
+    return [...new Set([...loaded, ...names])];
+  }
+
+  async ensureMotion(name) {
+    const character = this.character;
+    if (!name || character?.clips?.has(name) || this.disposed || !character) return;
+    const index = this._getMotionIndex();
+    const entry = motionIndexEntry(index, name);
+    if (!entry) return;
+    const existing = this._motionInFlight.get(name);
+    if (existing) return existing;
+    const task = this._fetchAndRegisterMotion(name, entry).finally(() => {
+      if (this._motionInFlight.get(name) === task) this._motionInFlight.delete(name);
+    });
+    this._motionInFlight.set(name, task);
+    return task;
+  }
+
+  _getMotionIndex() {
+    return this._motionIndex ?? this._prefab?.motionIndex ?? this._modelIndexDoc?.motionIndex ?? this.assets?.info?.motionIndex ?? null;
+  }
+
+  async _fetchAndRegisterMotion(name, entry) {
+    const asset = typeof entry === "string" ? entry : entry && (entry.asset ?? entry.url ?? entry.path);
+    if (typeof asset !== "string" || !asset) throw new Error(`${this.name || "model"}: invalid motionIndex entry for "${name}"`);
+    const base = this._motionBase ?? globalThis.location?.href;
+    if (!base) throw new Error(`${this.name || "model"}: no base URL for motion "${name}"`);
+    const url = new URL(asset, base).href;
+    const response = await this._motionFetch(url, { credentials: "omit", signal: this._motionAbort.signal });
+    if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
+    let bytes = new Uint8Array(await response.arrayBuffer());
+    if (this._motionAbort.signal.aborted) throw this._motionAbort.signal.reason ?? new DOMException("Aborted", "AbortError");
+    if (bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b) bytes = await gunzipMotionPack(bytes);
+    let pack;
+    try { pack = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); }
+    catch (error) { throw new Error(`${url}: invalid motion pack JSON`, { cause: error }); }
+    if (!pack || typeof pack !== "object" || Array.isArray(pack) ||
+        (pack.format !== undefined && pack.format !== MOTION_PACK_FORMAT))
+      throw new Error(`${url}: unsupported motion pack format`);
+    if (!this.disposed && this.character) this._registerMotionPack(name, pack);
+  }
+
+  _registerMotionPack(name, pack) {
+    const character = this.character;
+    const rawClip = pack.clip && typeof pack.clip === "object" && !Array.isArray(pack.clip) ? pack.clip : null;
+    const fade = pack.fade && typeof pack.fade === "object" && !Array.isArray(pack.fade) ? pack.fade : null;
+    if (rawClip) {
+      const clipName = rawClip.name ?? rawClip.clip ?? name;
+      const clipDoc = rawClip.name ? rawClip : { ...rawClip, name: clipName };
+      const clipNames = Array.isArray(rawClip.bindings)
+        ? rawClip.bindings.map(({ path, attribute }) => ({ path, attribute }))
+        : [];
+      const clip = new Live2DClip(clipDoc, clipNames, character.params);
+      const instanceId = pack.instanceId ?? clip.instanceId;
+      if (!character.fadeById.has(instanceId) && !fade)
+        throw new Error(`${character.name}: motion pack "${name}" has no fade motion for id ${instanceId}`);
+      character.clips.set(clipName, clip);
+      if (clipName !== name && !character.clips.has(name)) character.clips.set(name, clip);
+      if (fade && !character.fadeById.has(instanceId)) character.fadeById.set(instanceId, new Live2DFadeMotion(fade, character.params));
+      if (Array.isArray(character.paramLoop?.fadeMotions) && fade &&
+          !character.paramLoop.fadeMotions.some((item) => item === fade || (item.m_Name && item.m_Name === fade.m_Name)))
+        character.paramLoop.fadeMotions.push(fade);
+      if (this._motions && !this._motions.includes(clipName)) this._motions.push(clipName);
+      return;
+    }
+    if (fade) {
+      const instanceId = pack.instanceId ?? null;
+      if (instanceId !== null && !character.fadeById.has(instanceId))
+        character.fadeById.set(instanceId, new Live2DFadeMotion(fade, character.params));
+      if (Array.isArray(character.paramLoop?.fadeMotions) &&
+          !character.paramLoop.fadeMotions.some((item) => item === fade || (item.m_Name && item.m_Name === fade.m_Name)))
+        character.paramLoop.fadeMotions.push(fade);
+      return;
+    }
+    throw new Error(`${this.name || "model"}: motion pack "${name}" has no clip or fade data`);
+  }
   // ------------------------------------------------------------------------------------------------ state
   get name() { return this.character.name; }
   get defaultMotion() { return this.character.defaultMotionName; }
@@ -277,6 +392,8 @@ export class ModelSession {
   async dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    this._motionAbort.abort(new DOMException("The operation was aborted.", "AbortError"));
+    this._removeMotionAbort?.();
     try { if (this._stepping) await this._stepping; } catch (_) { /* reported by step */ }
     if (this.loop) this.loop.cancelDelays();
     if (this.character) this.character.release();

@@ -5,19 +5,18 @@
 在浏览器中播放 BanG Dream! Our Notes 的 Live 谱面、剧情和 Live2D 模型。播放器通过 WebGL2 运行数据中的游戏
 着色器，通过 WebAudio 播放声音。可作为自定义元素、JavaScript API 或 iframe 页面嵌入。
 
-**0.2.0** 读取 **nnnotes 0.3.x** 生成的共享对象产物，也支持格式 2 的谱面和 Live2D 模型站点。
-游戏数据由各用户自行提供；[nnnotes](https://github.com/MetaSekaiLab/nnnotes) 从用户自己的游戏文件生成产物和静态站点。
+**0.3.1** 直接读取 **[moenotes-assets](https://github.com/StarMoe-org/moenotes-assets)** 发布的静态资源：区域剧情池（`story-pool/`，`moenotes.story-media-map/1` 媒体映射、`moenotes.story-index-lite/1` 索引与 MNPK/1 预打包）、谱面与 Live2D 静态站（`chart-site/`），同时兼容格式 2/3 的谱面和模型站点以及 nnnotes 0.3.x 共享对象产物。游戏数据通过 HTTP(S) 静态站提供；`moenotes-assets` 从游戏资源包导出并发布这些数据。
 
 ## 安装与嵌入
 
 ```sh
-npm install ournotes-player@0.2.0
+npm install ournotes-player@0.3.1
 ```
 
 使用打包工具时导入 `ournotes-player/element`。普通 HTML 页面可以直接加载：
 
 ```html
-<script type="module" src="https://cdn.jsdelivr.net/npm/ournotes-player@0.2.0/dist/ournotes-player.element.min.js"></script>
+<script type="module" src="https://cdn.jsdelivr.net/npm/ournotes-player@0.3.1/dist/ournotes-player.element.min.js"></script>
 <ournotes-player src="https://example.org/site/charts/100001_expert.json" controls></ournotes-player>
 ```
 
@@ -45,7 +44,8 @@ Live2D 需要 Cubism Core；剧情口型可能需要 MotionSync Core；据点对
   模拟采用固定 60 Hz 时钟和 float32 运算。
 - **剧情**：ADV 命令、场景与镜头特效、Live2D、本地化文本、视频及音频。据点与演出结束对话使用对应宿主产物。
   语言选择器列出产物实际提供的语言。
-- **Live2D**：待机、表情、眨眼、呼吸与物理，使用模型的着色器数据。
+- **Live2D**：待机、表情、眨眼、呼吸与物理，使用模型的着色器数据；支持模型站点 `packs.json` 预打包按需下载与 `ensureMotion` 动作包懒加载。
+- **剧情池直读**：`StoryPlayer.create(host, { pool, region, advId })` 直接从 `story-pool/` 读取媒体映射、MNPK 包、动作包与外链视频，前端无需自行组装剧本。
 - **UI 预览**：通过 Canvas 2D 查看 `nnnotes export ui` 产物的布局和部分动画。
 
 支持范围见[还原程度](docs/fidelity.md)、[剧情功能](docs/story-features.md)和[简易剧情](docs/story-simple.md)。
@@ -80,7 +80,19 @@ nnnotes site build --name example -o out/site --pair 100001:expert --fonts game 
 node node_modules/ournotes-player/scripts/validate-data.mjs out/site
 ```
 
-站点包含谱面、模型和剧情索引，公开入口清单，不可变产物清单及共享资源；播放器也可以读取独立产物布局。
+moenotes-assets 发布的静态站包含 `chart-site/`（谱面、模型、`packs.json`）和独立的 `pool/story-pool/` 剧情池。例如：
+
+```js
+import { fetchStoryIndex, StoryPlayer } from "ournotes-player/story";
+import { ModelPlayer } from "ournotes-player/live2d";
+
+const pool = "https://storage-next.bdon.moe/moenotes-assets/pool/story-pool/";
+const index = await fetchStoryIndex(pool, { region: "tw" });
+await StoryPlayer.create(document.querySelector("#story"), { pool, region: "tw", advId: index.stories[0].advId });
+await ModelPlayer.create(document.querySelector("#model"), { site: "https://example.org/chart-site/", modelId: "adv_live2d_rana_003_casual_spring_01" });
+```
+
+使用 nnnotes 构建时，站点包含谱面、模型和剧情索引，公开入口清单，不可变产物清单及共享资源；播放器也可以读取独立产物布局。
 [数据格式](docs/data-format.md)与[剧情格式](docs/story-data-format.md)说明具体契约。
 校验器检查 Schema 和引用关系；浏览器播放用于检查画面及托管配置。
 

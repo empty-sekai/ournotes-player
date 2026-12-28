@@ -2,6 +2,19 @@
 
 All notable changes to this package. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.1] — 2026-12-29
+
+### Product loading and inline renderer
+- Include Live2D lazy motion-pack loading (`ensureMotion`, `motionBase`, `motionFetch`, `motionIndex`) in source builds.
+- Keep Filled images (`m_Type` 3), URP `_BaseMap` particle textures and bounded concurrent audio preloading working
+  in both the product sessions and the inline renderer (`dist/story-inline.js`, which serves story media maps and
+  format `/2` manifests).
+- Export `STORY_POOL_INDEX_FORMAT` and `storyPoolUrl` from `ournotes-player/story`.
+
+### Documentation
+- Target **0.3.1** and document [moenotes-assets](https://github.com/StarMoe-org/moenotes-assets) static releases
+  (`chart-site/` and `pool/story-pool/`) as the primary hosted data layout.
+
 ## [0.3.0](https://github.com/empty-sekai/ournotes-player/compare/v0.2.0..v0.3.0) — 2026-12-28
 
 ### Features

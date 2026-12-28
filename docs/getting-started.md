@@ -1,19 +1,50 @@
 # Getting started
 
-ournotes-player 0.2.x consumes nnnotes 0.3.x products and format 2 chart/model sites. Use Node.js 22+ for package
+ournotes-player 0.3.x reads static releases published by [moenotes-assets](https://github.com/StarMoe-org/moenotes-assets) (`chart-site/` charts and models, and `pool/story-pool/` regional story pools), format 2/3 chart and model sites, and nnnotes 0.3.x products. Use Node.js 22+ for package
 tools. Browser playback requires WebGL2, WebAudio and the audio/video codecs used by your data.
 
 ## Install
 
 ```sh
-npm install ournotes-player@0.2.0
+npm install ournotes-player@0.3.1
 ```
 
 The npm package includes source modules, types, schemas, browser bundles and site tools. Use its directory,
 `node_modules/ournotes-player`, as nnnotes' `--player` argument. The browser ZIP in a GitHub release is useful for
 embedding bundles; a site build needs the complete package, including scripts, metadata and example pages.
 
-## Prepare a site
+## Serve moenotes-assets releases
+
+A `moenotes-assets` deployment publishes a versioned release root (for example
+`https://storage-next.bdon.moe/moenotes-assets/current/`) with `chart-site/` beside it, and story pools at
+`.../pool/story-pool/`:
+
+```text
+chart-site/charts.json, charts/<id>.json       chart listings and format 2 chart manifests
+chart-site/models.json, models/<id>.json       model listings and format 3 model manifests
+chart-site/packs.json, packs/<sha>.pack        optional MNPK/1 packs (charts and models)
+pool/story-pool/meta/pool-ready-<region>.json  pool index (`moenotes.story-index-lite/1`, region `tw` or `jp`)
+pool/story-pool/meta/media-maps/<region>/<advId>.json  story media map (`moenotes.story-media-map/1` with `episodeFile`)
+pool/story-pool/packs/<sha>.pack               MNPK/1 packs for pool media, models and motion packs
+```
+
+Load stories straight from the pool and models straight from the site:
+
+```js
+import { fetchStoryIndex, StoryPlayer } from "ournotes-player/story";
+import { ModelPlayer } from "ournotes-player/live2d";
+
+const pool = "https://storage-next.bdon.moe/moenotes-assets/pool/story-pool/";
+const index = await fetchStoryIndex(pool, { region: "tw" });
+await StoryPlayer.create(document.querySelector("#story"), { pool, region: "tw", advId: index.stories[0].advId });
+await ModelPlayer.create(document.querySelector("#model"), { site: "https://example.org/chart-site/", modelId: "<modelId>" });
+```
+
+Pools are read by the player itself (media maps, packs, motion packs and streamed external videos); callers do not
+assemble documents or download master tables. Loose non-video files may be pruned in favour of packs, which is fine
+for playback.
+
+## Prepare a site with nnnotes
 
 Configure [nnnotes](https://metasekailab.github.io/nnnotes/quickstart/) with your own input files first:
 
@@ -46,7 +77,7 @@ The model page accepts `?core=URL`. These files are provided separately from the
 ## Embed a chart
 
 ```html
-<script type="module" src="https://cdn.jsdelivr.net/npm/ournotes-player@0.2.0/dist/ournotes-player.element.min.js"></script>
+<script type="module" src="https://cdn.jsdelivr.net/npm/ournotes-player@0.3.1/dist/ournotes-player.element.min.js"></script>
 <ournotes-player src="https://example.org/site/charts/100001_expert.json" controls></ournotes-player>
 ```
 

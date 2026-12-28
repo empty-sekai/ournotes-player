@@ -84,7 +84,9 @@ export class ChatUINode extends UINode {
       if (im.m_Material) throw new UIError(`${rec.path}: custom Image material not implemented`);
       this.image = { m_Enabled: !!im.m_Enabled, m_Color: { ...im.m_Color }, m_Type: im.m_Type, m_PreserveAspect: im.m_PreserveAspect,
                      m_FillCenter: im.m_FillCenter, m_PixelsPerUnitMultiplier: im.m_PixelsPerUnitMultiplier,
-                     m_UseSpriteMesh: im.m_UseSpriteMesh, spriteObj: im.m_Sprite ? host.sprite(im.m_Sprite) : null };
+                     m_FillAmount: im.m_FillAmount, m_FillMethod: im.m_FillMethod, m_FillOrigin: im.m_FillOrigin,
+                     m_FillClockwise: im.m_FillClockwise, m_UseSpriteMesh: im.m_UseSpriteMesh,
+                     spriteObj: im.m_Sprite ? host.sprite(im.m_Sprite) : null };
     }
     const mask = compOf(rec, "Mask");
     if (mask && mask.m_Enabled) this.mask = { showGraphic: !!mask.m_ShowMaskGraphic };

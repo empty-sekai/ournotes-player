@@ -65,6 +65,12 @@ export interface ModelSessionOptions {
   /** Drawing buffer size in pixels (default: the canvas size). */
   width?: number;
   height?: number;
+  /** Base URL for motionIndex descriptors (default: the model site root). */
+  motionBase?: string | URL;
+  assetBase?: string | URL;
+  /** Fetch function used to load motion packs (default: options.fetch or global fetch). */
+  motionFetch?: typeof fetch;
+  signal?: AbortSignal;
   /** The `onmotion` callback, set before the model is shown, so that the first motion's start is reported too. */
   onMotion?: ModelMotionCallback | null;
 }
@@ -104,6 +110,8 @@ export class ModelSession {
   readonly disposed: boolean;
   /** Called during step() whenever a motion starts or ends (null: none). */
   onmotion: ModelMotionCallback | null;
+  /** Loads an indexed motion pack on demand; concurrent requests for one motion share a fetch. */
+  ensureMotion(name: string): Promise<void>;
   /** Plays a motion at the next step. Throws for an unknown name. */
   playMotion(name: string, options?: MotionOptions): void;
   /** Sets an expression at the next step. Throws for an unknown name. */
@@ -151,6 +159,12 @@ export interface ModelPlayerOptions extends LoadModelStoreOptions {
   paused?: boolean;
   /** Device pixels per CSS pixel of the drawing buffer (default devicePixelRatio). */
   pixelRatio?: number;
+  /** Base URL used to resolve model motionIndex entries. */
+  motionBase?: string | URL;
+  /** Fetch override used to load lazy motion packs. */
+  motionFetch?: typeof fetch;
+  /** Cancels the loading. */
+  signal?: AbortSignal;
   /** Listeners added before the loading starts. */
   on?: Partial<{ [K in keyof ModelPlayerEventMap]: (event: ModelPlayerEventMap[K]) => void }>;
 }
@@ -194,6 +208,8 @@ export class ModelPlayer extends EventTarget {
   readonly hasPhysics: boolean;
   breath: boolean;
   readonly paused: boolean;
+  /** Loads an indexed motion pack on demand; concurrent requests for one motion share a fetch. */
+  ensureMotion(name: string): Promise<void>;
   playMotion(name: string, options?: MotionOptions): void;
   setExpression(name: string, options?: ExpressionOptions): void;
   play(): void;

@@ -261,7 +261,7 @@ export const uiRoundToInt = (x) => {
 };
 
 export const UIImage = {
-  // Image.OnPopulateMesh for Simple (m_UseSpriteMesh 0) and Sliced; no sprite -> Graphic.OnPopulateMesh
+  // Image.OnPopulateMesh for Simple (m_UseSpriteMesh 0), Sliced and Filled; no sprite -> Graphic.OnPopulateMesh
   build(node, img, sprite, canvasRefPPU) {
     const c = uiColor32(img.m_Color);
     if (!sprite) {                                   // Graphic.OnPopulateMesh: rect quad, uv 0..1
@@ -274,6 +274,7 @@ export const UIImage = {
       return UIImage.simple(node, sprite, c, !!img.m_PreserveAspect);
     }
     if (img.m_Type === 1) return UIImage.sliced(node, img, sprite, c, canvasRefPPU);
+    if (img.m_Type === 3) return UIImage.filled(node, img, sprite, c);
     throw new UIError(`${node.path}: image type ${img.m_Type} not implemented`);
   },
 
@@ -326,6 +327,115 @@ export const UIImage = {
         m.addQuad(xs[x], ys[y], xs[x + 1], ys[y + 1], c, us[x], vs[y], us[x + 1], vs[y + 1]);
       }
     return m;
+  },
+
+  // GenerateFilledSprite: Horizontal / Vertical end the quad early; Radial90 / 180 / 360 cut it at the fill angle.
+  // `fillAmount` is Image.fillAmount's runtime value over the serialized m_FillAmount (the chat battery sets it).
+  filled(node, img, sprite, c) {
+    const m = new UIMesh();
+    const amount = img.fillAmount !== undefined ? img.fillAmount : (img.m_FillAmount ?? 1);
+    // serialized defaults (Image: m_FillMethod Radial360, m_FillClockwise true); ui/ui.json drops the default keys
+    const method = img.m_FillMethod ?? 4, origin = img.m_FillOrigin ?? 0;
+    const clockwise = img.m_FillClockwise === undefined ? true : !!img.m_FillClockwise;
+    if (amount < 0.001) return m;
+    const v = UIImage.drawingDimensions(node, sprite, !!img.m_PreserveAspect), o = sprite.outer;
+    let [x, y, z, w] = v, tx0 = o[0], ty0 = o[1], tx1 = o[2], ty1 = o[3];
+    if (method === 0 || method === 1) {
+      const horizontal = method === 0;
+      const fill = (horizontal ? tx1 - tx0 : ty1 - ty0) * amount;
+      if (origin === 1) {
+        if (horizontal) { x = z - (z - x) * amount; tx0 = tx1 - fill; }
+        else { y = w - (w - y) * amount; ty0 = ty1 - fill; }
+      } else if (horizontal) { z = x + (z - x) * amount; tx1 = tx0 + fill; }
+      else { w = y + (w - y) * amount; ty1 = ty0 + fill; }
+    }
+    const quad = (xy, uv) => {
+      const s = m.verts.length;
+      for (let i = 0; i < 4; i++) m.addVert(xy[i].x, xy[i].y, c, uv[i].x, uv[i].y);
+      m.addTriangle(s, s + 1, s + 2); m.addTriangle(s + 2, s + 3, s);
+    };
+    const xy = [{ x, y }, { x, y: w }, { x: z, y: w }, { x: z, y }];
+    const uv = [{ x: tx0, y: ty0 }, { x: tx0, y: ty1 }, { x: tx1, y: ty1 }, { x: tx1, y: ty0 }];
+    if (amount < 1 && method > 1) {
+      const lerp = (a, b, t) => a + (b - a) * Math.min(Math.max(t, 0), 1);
+      // the sub-quad of one side / corner: Unity's fx0/fx1/fy0/fy1 over the drawing rect and its uvs
+      const sub = (fx0, fx1, fy0, fy1) => ({
+        xy: [{ x: lerp(x, z, fx0), y: lerp(y, w, fy0) }, { x: lerp(x, z, fx0), y: lerp(y, w, fy1) },
+             { x: lerp(x, z, fx1), y: lerp(y, w, fy1) }, { x: lerp(x, z, fx1), y: lerp(y, w, fy0) }],
+        uv: [{ x: lerp(tx0, tx1, fx0), y: lerp(ty0, ty1, fy0) }, { x: lerp(tx0, tx1, fx0), y: lerp(ty0, ty1, fy1) },
+             { x: lerp(tx0, tx1, fx1), y: lerp(ty0, ty1, fy1) }, { x: lerp(tx0, tx1, fx1), y: lerp(ty0, ty1, fy0) }],
+      });
+      const clamp01 = (t) => Math.min(Math.max(t, 0), 1);
+      if (method === 2) {
+        if (UIImage.radialCut(xy, uv, amount, clockwise, origin)) quad(xy, uv);
+      } else if (method === 3) {
+        for (let side = 0; side < 2; side++) {
+          const even = origin > 1 ? 1 : 0;
+          let fx0, fx1, fy0, fy1;
+          if (origin === 0 || origin === 2) {
+            fy0 = 0; fy1 = 1;
+            [fx0, fx1] = side === even ? [0, 0.5] : [0.5, 1];
+          } else {
+            fx0 = 0; fx1 = 1;
+            [fy0, fy1] = side === even ? [0.5, 1] : [0, 0.5];
+          }
+          const q = sub(fx0, fx1, fy0, fy1);
+          const val = clockwise ? amount * 2 - side : amount * 2 - (1 - side);
+          if (UIImage.radialCut(q.xy, q.uv, clamp01(val), clockwise, (side + origin + 3) % 4)) quad(q.xy, q.uv);
+        }
+      } else if (method === 4) {
+        for (let corner = 0; corner < 4; corner++) {
+          const fx0 = corner < 2 ? 0 : 0.5, fx1 = corner < 2 ? 0.5 : 1;
+          const fy0 = corner === 0 || corner === 3 ? 0 : 0.5, fy1 = corner === 0 || corner === 3 ? 0.5 : 1;
+          const q = sub(fx0, fx1, fy0, fy1);
+          const val = clockwise ? amount * 4 - ((corner + origin) % 4) : amount * 4 - (3 - ((corner + origin) % 4));
+          if (UIImage.radialCut(q.xy, q.uv, clamp01(val), clockwise, (corner + 2) % 4)) quad(q.xy, q.uv);
+        }
+      }
+    } else quad(xy, uv);
+    return m;
+  },
+
+  // RadialCut(xy, uv, fill, invert, corner): clamp01(fill) is the filled part of the 90 degrees; an odd corner
+  // inverts the direction, and the two arrays are cut with the same cos/sin
+  radialCut(xy, uv, fill, invert, corner) {
+    if (fill < 0.001) return false;
+    if ((corner & 1) === 1) invert = !invert;
+    if (!invert && fill > 0.999) return true;
+    let angle = Math.min(Math.max(fill, 0), 1);
+    if (invert) angle = 1 - angle;
+    angle *= Math.PI / 2;
+    const cos = Math.cos(angle), sin = Math.sin(angle);
+    UIImage.radialCutPoints(xy, cos, sin, invert, corner);
+    UIImage.radialCutPoints(uv, cos, sin, invert, corner);
+    return true;
+  },
+
+  // RadialCut(xy, cos, sin, invert, corner): moves the quad's corner vertices onto the fill's edge
+  radialCutPoints(p, cos, sin, invert, corner) {
+    const i0 = corner, i1 = (corner + 1) % 4, i2 = (corner + 2) % 4, i3 = (corner + 3) % 4;
+    const lerp = (a, b, t) => a + (b - a) * Math.min(Math.max(t, 0), 1);
+    if ((corner & 1) === 1) {
+      if (sin > cos) {
+        cos /= sin; sin = 1;
+        if (invert) { p[i1].x = lerp(p[i0].x, p[i2].x, cos); p[i2].x = p[i1].x; }
+      } else if (cos > sin) {
+        sin /= cos; cos = 1;
+        if (!invert) { p[i2].y = lerp(p[i0].y, p[i2].y, sin); p[i3].y = p[i2].y; }
+      } else { cos = 1; sin = 1; }
+      if (!invert) p[i3].x = lerp(p[i0].x, p[i2].x, cos);
+      else p[i1].y = lerp(p[i0].y, p[i2].y, sin);
+    } else {
+      if (cos > sin) {
+        sin /= cos; cos = 1;
+        if (!invert) { p[i1].y = lerp(p[i0].y, p[i2].y, sin); p[i2].y = p[i1].y; }
+      } else if (sin > cos) {
+        cos /= sin; sin = 1;
+        if (invert) { p[i2].x = lerp(p[i0].x, p[i2].x, cos); p[i3].x = p[i2].x; }
+      } else { cos = 1; sin = 1; }
+      if (invert) p[i3].y = lerp(p[i0].y, p[i2].y, sin);
+      else p[i1].x = lerp(p[i0].x, p[i2].x, cos);
+    }
   },
 };
 

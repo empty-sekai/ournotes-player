@@ -25,7 +25,15 @@ const bindingClass = (b) => (b.typeID === 114 ? (b.scriptClass ? b.scriptClass.s
 // ENGINE: Mecanim samples streamed clips natively; this is the cubic form of the stored keys, float32 in source order.
 export class Live2DClip {
   constructor(clip, names, params) {
-    this.name = clip.name;
+    // The legacy inline model format keeps binding paths inside each clip. Product models store those
+    // paths in model.json; accept both forms so Storage motion packs can still be registered on demand.
+    if (params === undefined) {
+      params = names;
+      names = Array.isArray(clip.bindings)
+        ? clip.bindings.map(({ path, attribute }) => ({ path, attribute }))
+        : [];
+    }
+    this.name = clip.name ?? clip.clip;
     this.length = clip.stopTime;
     this.loopTime = clip.loopTime;
     if (clip.dense.curveCount) throw new Error(`${this.name}: dense clip curves not implemented`);

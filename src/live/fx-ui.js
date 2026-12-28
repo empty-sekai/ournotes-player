@@ -70,7 +70,9 @@ export class LiveUITree {
       if (im.m_Material) throw new UIError(`${path}: Image material ${JSON.stringify(im.m_Material)} not implemented`);
       n.image = { m_Enabled: !!im.m_Enabled, m_Color: im.m_Color, m_Type: im.m_Type, m_PreserveAspect: im.m_PreserveAspect,
                   m_FillCenter: im.m_FillCenter, m_PixelsPerUnitMultiplier: im.m_PixelsPerUnitMultiplier,
-                  m_UseSpriteMesh: im.m_UseSpriteMesh, spriteObj: im.m_Sprite ? this.sprite(im.m_Sprite) : null };
+                  m_FillAmount: im.m_FillAmount, m_FillMethod: im.m_FillMethod, m_FillOrigin: im.m_FillOrigin,
+                  m_FillClockwise: im.m_FillClockwise, m_UseSpriteMesh: im.m_UseSpriteMesh,
+                  spriteObj: im.m_Sprite ? this.sprite(im.m_Sprite) : null };
     }
     const tmp = liveComp(rec, "TextMeshProUGUI");
     if (tmp) n.tmp = { m_Enabled: !!tmp.m_Enabled };
